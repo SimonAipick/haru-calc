@@ -1343,6 +1343,57 @@
     return { base, rate, tax, relief, pay: tax - relief, reason: best ? best.key : '', minTax: !!(best && best.minTax), options: opts };
   }
 
+  // ---------- 해외직구 관세·부가세 (관세법 제18조·제30조·제40조·제94조4호, 시행령 제37조, 시행규칙 제45조②1호, 특송물품 수입통관 사무처리에 관한 고시 제9조, 부가가치세법 제27조2호·6호·제29조②, 개별소비세법 가방·시계 200만원 초과분) ----------
+  const DUTY = {
+    limit: 150, usLimit: 200,     // 시행규칙 제45조②1호 / 특송고시 제9조①1호 (한미 FTA 특송 특례, 목록통관)
+    minCollect: 10000,            // 관세법 제40조, 시행령 제37조① (관세·내국세 포함 납부세액 1만원 미만 미징수)
+    vatRate: 0.1,
+    luxuryLine: 2000000, luxuryRate: 0.2, luxuryEdu: 0.3, // 고급 가방·시계: (과세가격+관세−200만원)×20%, 교육세 30%
+    // 기본관세율: 관세청 해외직구물품 예상세액 조회(customs.go.kr) 품목표, 2026-11-29 확인
+    cats: {
+      clothes: { rate: 13 }, cosmetics: { rate: 8 }, health: { rate: 8, noList: true }, food: { rate: 8, noList: true },
+      bags: { rate: 8 }, toys: { rate: 8 }, living: { rate: 8 }, electronics: { rate: 8 }, hair: { rate: 5 },
+      books: { rate: 0, vatFree: true }, luxury: { rate: 8, luxury: true }, custom: { rate: 0 },
+    },
+    // 관세청 예상세액 조회 화면의 과세환율 (2026-11-29 조회, 매주 바뀜)
+    fx: { USD: 1342.82, EUR: 1471.44, JPY: 8.4409, CNY: 201.42, GBP: 1757.96 },
+  };
+  const dfl = (x) => Math.floor(x + 1e-7);
+  // o: { items: [{ price, cat, rate }], shipping, fx, usdFx, fromUS, post, noList }
+  function dutyTax(o) {
+    const fx = o.fx > 0 ? o.fx : DUTY.fx.USD;
+    const usdFx = o.usdFx > 0 ? o.usdFx : fx;
+    const items = (o.items || []).filter((x) => x && x.price > 0).map((x) => {
+      const c = DUTY.cats[x.cat] || DUTY.cats.custom;
+      const rate = x.cat === 'custom' || !DUTY.cats[x.cat] ? Math.max(0, x.rate || 0) : c.rate;
+      return { price: x.price, cat: DUTY.cats[x.cat] ? x.cat : 'custom', rate, noList: !!c.noList, vatFree: !!c.vatFree, luxury: !!c.luxury };
+    });
+    const goodsF = items.reduce((a, x) => a + x.price, 0);
+    const goodsKrw = dfl(goodsF * fx);
+    const goodsUsd = goodsF * fx / usdFx;
+    const noList = !!o.noList || items.some((x) => x.noList);
+    const limit = o.fromUS && !o.post && !noList ? DUTY.usLimit : DUTY.limit;
+    const ship = Math.max(0, o.shipping || 0);
+    const base = { goodsF, goodsKrw, goodsUsd, limit, noList, fx, usdFx };
+    if (!items.length) return Object.assign(base, { exempt: true, lines: [], duty: 0, excise: 0, edu: 0, vat: 0, total: 0, pay: 0 });
+    if (goodsUsd <= limit + 1e-9) {
+      return Object.assign(base, { exempt: true, room: limit - goodsUsd, lines: [], duty: 0, excise: 0, edu: 0, vat: 0, total: 0, pay: 0 });
+    }
+    // 한도를 넘으면 공제 없이 (물품가격 + 국제운임)에 과세. 운임은 물건값 비율로 나눔
+    const lines = items.map((x) => {
+      const cv = dfl((x.price + ship * x.price / goodsF) * fx);
+      const duty = dfl(cv * x.rate / 100);
+      const excise = x.luxury ? dfl(Math.max(0, cv + duty - DUTY.luxuryLine) * DUTY.luxuryRate) : 0;
+      const edu = dfl(excise * DUTY.luxuryEdu);
+      const vat = x.vatFree ? 0 : dfl((cv + duty + excise + edu) * DUTY.vatRate);
+      return { cat: x.cat, rate: x.rate, cv, duty, excise, edu, vat, tax: duty + excise + edu + vat };
+    });
+    const sum = (k) => lines.reduce((a, l) => a + l[k], 0);
+    const total = sum('tax');
+    return Object.assign(base, { exempt: false, over: goodsUsd - limit, lines, cv: sum('cv'), duty: sum('duty'), excise: sum('excise'), edu: sum('edu'), vat: sum('vat'),
+      total, pay: total < DUTY.minCollect ? 0 : total, small: total > 0 && total < DUTY.minCollect });
+  }
+
   global.Calc = {
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, loan, savings, age, bmi,
@@ -1367,6 +1418,7 @@
     OVERTIME, hourlyFromMonthly, hm, shiftHours, overtimeDay, overtimeMonth,
     ACQ, acqRate, acqTax,
     CARACQ, carAcqTax,
+    DUTY, dutyTax,
     comma, won, korean,
   };
 

@@ -638,6 +638,22 @@ eq('moto 2%', C.carAcqTax({ price: 3000000, type: 'moto' }).pay, 60000, 0);
 eq('van 5%', C.carAcqTax({ price: 20000000, type: 'van' }).pay, 1000000, 0);
 eq('biz 4% no kids', C.carAcqTax({ price: 20000000, type: 'biz', kids: 3, date: '2026-12-01' }).pay, 800000, 0);
 
+// 해외직구 관세·부가세 (시행규칙 제45조②1호, 특송고시 제9조, 관세법 제40조, 부가세법 제27조·제29조②, 관세청 예상세액 조회 계산식) — 손 계산
+var FX = 1342.82;
+eq('duty US 180 exempt', C.dutyTax({ items: [{ price: 180, cat: 'clothes' }], shipping: 20, fx: FX, fromUS: true }).pay, 0, 0);
+var dt2 = C.dutyTax({ items: [{ price: 180, cat: 'clothes' }], shipping: 20, fx: FX });
+eq('duty non-US 180 cv', dt2.cv, 268564, 0); eq('duty 13%', dt2.duty, 34913, 0); eq('duty vat', dt2.vat, 30347, 0); eq('duty total', dt2.pay, 65260, 0);
+var dt3 = C.dutyTax({ items: [{ price: 180, cat: 'health' }], fx: FX, fromUS: true });
+eq('US health 150 limit', dt3.limit, 150, 0); eq('US health tax', dt3.pay, 45440, 0);
+eq('US post 150 limit', C.dutyTax({ items: [{ price: 180, cat: 'toys' }], fx: FX, fromUS: true, post: true }).exempt, false);
+eq('exact 150 exempt', C.dutyTax({ items: [{ price: 150, cat: 'clothes' }], shipping: 30, fx: FX }).exempt, true);
+var dt5 = C.dutyTax({ items: [{ price: 2000, cat: 'luxury' }], fx: 1471.44, usdFx: FX });
+eq('lux duty', dt5.duty, 235430, 0); eq('lux excise', dt5.excise, 235662, 0); eq('lux edu', dt5.edu, 70698, 0); eq('lux vat', dt5.vat, 348467, 0); eq('lux total', dt5.pay, 890257, 0);
+var dt6 = C.dutyTax({ items: [{ price: 100, cat: 'clothes' }, { price: 60, cat: 'cosmetics' }], shipping: 16, fx: 1300 });
+eq('mixed cv1', dt6.lines[0].cv, 143000, 0); eq('mixed cv2', dt6.lines[1].cv, 85800, 0); eq('mixed total', dt6.pay, 50879, 0);
+eq('books 0 & vat free', C.dutyTax({ items: [{ price: 300, cat: 'books' }], fx: FX }).pay, 0, 0);
+eq('custom rate 0 vat only', C.dutyTax({ items: [{ price: 200, cat: 'custom', rate: 0 }], fx: 1000 }).pay, 20000, 0);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }

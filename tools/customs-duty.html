@@ -1,0 +1,189 @@
+<!--
+{"slug": "customs-duty", "title": "해외직구 관세 계산기", "category": "생활", "order": 10,
+ "short": "150달러(미국 200달러) 면세, 관세·부가세 예상액",
+ "description": "해외직구 물건의 관세와 부가세를 계산합니다. 150달러(미국 특송 목록통관 200달러) 면세 한도, 한도를 넘었을 때 국제배송비까지 더한 과세가격, 의류 13%·화장품 8% 같은 관세청 기본세율, 건강기능식품 150달러 기준, 고급 가방·시계 개별소비세, 1만원 미만 미징수까지 2026년 법령과 관세청 기준으로 보여 줍니다.",
+ "lead": "물건값과 배송비, 품목만 넣으면 면세인지, 세금이 얼마인지 바로 보여 줍니다. 블랙프라이데이·연말 직구 전에 확인해 보세요."}
+-->
+<!-- 근거 (2026-11-29 확인):
+     관세법 (법률 제21490호, 시행 2026. 10. 2.) https://www.law.go.kr/법령/관세법
+       제18조(과세환율: 신고일이 속하는 주의 전주 기준·재정환율 평균, 관세청장 결정), 제30조①6호(수입항까지 운임·보험료 포함),
+       제40조(징수금액의 최저한), 제94조4호(거주자가 받는 소액물품 면세)
+     관세법 시행령 (대통령령 제36140호) 제37조①(1만원), 제96조(간이세율 적용 제외)
+     관세법 시행규칙 (재정경제부령 제42호, 시행 2026. 7. 31.) 제45조②1호(물품가격 미화 150달러 이하 자가사용, 운임 명백히 구분 가능하면 제외, 반복·분할 수입 제외)
+     특송물품 수입통관 사무처리에 관한 고시 (관세청고시 제2026-56호, 시행 2026. 9. 29.) 제9조①1호(150달러, 한미 FTA 특송 특례 200달러 목록통관)·②(별표1 목록통관배제)
+     부가가치세법 (법률 제21065호) 제27조2호(도서)·6호(관세 면제 소액물품)·8호, 제29조②(수입 과세표준 = 과세가격+관세+개소세+주세+교육세+농특세+교통세)
+     관세청 해외직구물품 예상세액 조회 https://www.customs.go.kr/kcs/ad/tax/BuyTaxCalculation.do?mi=2853 (품목별 기본세율, 계산식, 과세환율)
+     2026 세법개정안 관세 (택스타임즈 2026-08-05) https://www.taxtimes.co.kr/mobile/article.html?no=276294 (최저한: 관세·내국세 포함 납부세액 1만원 미만) -->
+<form id="f" class="calc" novalidate>
+  <fieldset>
+    <legend>어느 나라에서 보내나요?</legend>
+    <div class="seg">
+      <label><input type="radio" name="from" value="us" checked> 미국</label>
+      <label><input type="radio" name="from" value="etc"> 그 밖의 나라 (중국·일본·유럽 등)</label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>배송 방법</legend>
+    <div class="seg">
+      <label><input type="radio" name="post" value="0" checked> 특송 (배송대행지·쇼핑몰 특송)</label>
+      <label><input type="radio" name="post" value="1"> 국제우편 (우체국 EMS 등)</label>
+    </div>
+  </fieldset>
+  <label>결제 통화
+    <select id="cur">
+      <option value="USD">미국 달러 (USD)</option>
+      <option value="EUR">유로 (EUR)</option>
+      <option value="JPY">일본 엔 (JPY)</option>
+      <option value="CNY">중국 위안 (CNY)</option>
+      <option value="GBP">영국 파운드 (GBP)</option>
+    </select>
+  </label>
+  <label>과세환율 (1단위당 원) <small id="fxHint">관세청 고시, 매주 바뀜</small><input id="fx" inputmode="decimal"></label>
+  <label id="usdBox" hidden>달러 과세환율 (면세 한도 판단용)<input id="usdFx" inputmode="decimal"></label>
+  <fieldset>
+    <legend>물건 1</legend>
+    <label>물건값 <small>현지 세금·현지 배송비 포함, 국제배송비 제외</small><input id="p1" inputmode="decimal" placeholder="예: 180"></label>
+    <label>품목<select id="c1" class="cat"></select></label>
+    <label class="rbox" hidden>관세율 (%)<input id="r1" inputmode="decimal" placeholder="예: 8"></label>
+  </fieldset>
+  <fieldset>
+    <legend>물건 2 <small>같은 판매자에게 같은 날 산 물건, 한 운송장으로 묶인 물건</small></legend>
+    <label>물건값<input id="p2" inputmode="decimal" placeholder="없으면 비워 두기"></label>
+    <label>품목<select id="c2" class="cat"></select></label>
+    <label class="rbox" hidden>관세율 (%)<input id="r2" inputmode="decimal"></label>
+  </fieldset>
+  <fieldset>
+    <legend>물건 3</legend>
+    <label>물건값<input id="p3" inputmode="decimal" placeholder="없으면 비워 두기"></label>
+    <label>품목<select id="c3" class="cat"></select></label>
+    <label class="rbox" hidden>관세율 (%)<input id="r3" inputmode="decimal"></label>
+  </fieldset>
+  <label>국제배송비 (위와 같은 통화) <small>배송대행비 포함, 모르면 비워 두기</small><input id="ship" inputmode="decimal" placeholder="예: 20"></label>
+</form>
+<div id="out" class="result" aria-live="polite"></div>
+<script>
+(function () {
+  const CATS = [
+    ['clothes', '의류·속옷·신발·양말·수영복 (13%)'],
+    ['cosmetics', '화장품·향수·선크림 (8%)'],
+    ['health', '건강기능식품·영양제·단백질보충제 (8%, 목록통관 배제)'],
+    ['food', '커피·초콜릿·캔디 등 식품 (8%, 목록통관 배제)'],
+    ['bags', '가방·지갑·시계·액세서리·안경 (8%)'],
+    ['toys', '장난감·피규어·유아용품 (8%)'],
+    ['living', '생활·주방·가구·조명·스포츠용품 (8%)'],
+    ['electronics', '전자기기 (관세청 표 기본세율 8%, 실제는 더 낮을 수 있음)'],
+    ['hair', '샴푸·린스·헤어제품 (5%)'],
+    ['books', '책·잡지 (0%, 부가세 면제)'],
+    ['luxury', '고급 가방·시계, 개당 200만원 넘는 것 (8% + 개별소비세)'],
+    ['custom', '직접 입력 (관세율을 알 때)'],
+  ];
+  document.querySelectorAll('select.cat').forEach((s) => { s.innerHTML = CATS.map((c) => '<option value="' + c[0] + '">' + c[1] + '</option>').join(''); });
+  const fx = document.getElementById('fx');
+  const usd = document.getElementById('usdFx');
+  usd.value = Calc.DUTY.fx.USD;
+  const sync = (e) => {
+    const cur = document.getElementById('cur').value;
+    if (!e || e.target.id === 'cur') fx.value = Calc.DUTY.fx[cur];
+    document.getElementById('usdBox').hidden = cur === 'USD';
+    document.getElementById('fxHint').textContent = (cur === 'JPY' ? '1엔당 원, ' : '') + '2026-11-29 관세청 고시 값, 매주 바뀜';
+    document.querySelectorAll('select.cat').forEach((s) => { s.parentElement.parentElement.querySelector('.rbox').hidden = s.value !== 'custom'; });
+  };
+  document.getElementById('f').addEventListener('change', sync);
+  sync();
+})();
+UI.bind('f', 'out', function () {
+  const items = [1, 2, 3].map((i) => ({ price: UI.num('p' + i), cat: document.getElementById('c' + i).value, rate: UI.num('r' + i) })).filter((x) => x.price > 0);
+  if (!items.length) return null;
+  const cur = document.getElementById('cur').value;
+  const o = { items, shipping: UI.num('ship'), fx: UI.num('fx'), usdFx: cur === 'USD' ? UI.num('fx') : UI.num('usdFx'),
+    fromUS: UI.val('from') === 'us', post: UI.val('post') === '1' };
+  const r = Calc.dutyTax(o);
+  const usd = (n) => '$' + (Math.round(n * 100) / 100).toLocaleString('en-US');
+  const rows = [['물건값 합계', Calc.won(r.goodsKrw) + ' (' + usd(r.goodsUsd) + ')'], ['면세 한도', usd(r.limit)]];
+  const notes = [];
+  if (r.exempt) {
+    rows.push(['한도까지 남은 금액', usd(r.room)]);
+    notes.push('물건값이 면세 한도 이하라 관세와 부가세를 내지 않습니다(관세법 시행규칙 제45조②1호, 부가가치세법 제27조6호). 국제배송비는 따로 구분되면 한도 계산에서 빠집니다.');
+    if (o.fromUS && r.limit === 150) notes.push(r.noList ? '건강기능식품·식품처럼 목록통관에서 빠지는 물건은 미국에서 보내도 150달러가 한도입니다.' : '200달러 특례는 특송 목록통관에만 있어 국제우편은 150달러로 봤습니다.');
+    notes.push('같은 판매자에게 같은 날 따로 결제했거나 한 운송장으로 합배송된 물건은 합쳐서 한도를 봅니다. 해당하면 물건 2·3에 함께 넣어 보세요.');
+    return UI.result(['낼 세금', '0원 (면세)'], rows, notes);
+  }
+  rows.push(['한도 초과', usd(r.over)]);
+  rows.push(['과세가격 (물건값 + 국제배송비)', Calc.won(r.cv)]);
+  rows.push(['관세', Calc.won(r.duty)]);
+  if (r.excise) { rows.push(['개별소비세', Calc.won(r.excise)]); rows.push(['교육세', Calc.won(r.edu)]); }
+  rows.push(['부가가치세 10%', Calc.won(r.vat)]);
+  rows.push(['물건값 대비 세금', (Math.round(r.total / r.goodsKrw * 1000) / 10) + '%']);
+  notes.push('한도를 1달러라도 넘으면 넘은 부분이 아니라 국제배송비까지 더한 전체 금액에 세금이 붙습니다.');
+  if (r.lines.length > 1) notes.push('국제배송비는 물건값 비율로 나눠 품목마다 계산했습니다. 실제로는 무게 등으로 나눌 수 있어 조금 다를 수 있습니다.');
+  if (r.small) notes.push('세금 합계가 1만원 미만이라 걷지 않습니다(관세법 제40조, 시행령 제37조).');
+  if (items.some((x) => x.cat === 'electronics')) notes.push('전자기기는 관세청 예상세액 조회 표의 기본세율 8%로 계산했습니다. 품목에 따라 협정세율이 적용돼 더 낮을 수 있으니 관세청 품목분류(HS) 세율을 확인하세요.');
+  if (items.some((x) => x.cat === 'luxury')) notes.push('고급 가방·시계는 개당 200만원을 넘는 부분에 개별소비세 20%와 그 30%의 교육세가 붙습니다. 물건 칸 하나에 한 개씩 넣으세요.');
+  if (o.fromUS) notes.push('미국에서 만든 물건(원산지 미국)은 한미 FTA 협정세율로 관세가 0%일 수 있습니다. 원산지 증명이 필요하고, 미국에서 보냈다는 것만으로는 안 됩니다.');
+  notes.push('관세청 예상세액 조회와 같은 방식으로 원 단위 아래를 버렸습니다. 실제 고지 세액은 통관할 때의 환율과 세관의 품목분류로 정해집니다.');
+  return UI.result(['낼 세금 (관세 + 부가세)', Calc.won(r.pay)], rows, notes);
+});
+</script>
+<!-- guide -->
+<h2>해외직구 면세 한도</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>경우</th><th>면세 한도 (물건값)</th><th>근거</th></tr></thead>
+  <tbody>
+    <tr><td>미국에서 특송으로 받는 목록통관 물건</td><td>미화 200달러 이하</td><td>특송물품 수입통관 사무처리에 관한 고시 제9조①1호 (한미 FTA 특송 특례)</td></tr>
+    <tr><td>그 밖의 나라, 국제우편</td><td>미화 150달러 이하</td><td>관세법 시행규칙 제45조②1호</td></tr>
+    <tr><td>목록통관 배제 물건 (건강기능식품·식품·의약품·기능성 화장품 등)</td><td>나라와 상관없이 150달러 이하</td><td>고시 제9조② 별표 1</td></tr>
+  </tbody>
+</table>
+</div>
+<p>한도 안이면 관세와 부가가치세가 모두 면제됩니다(부가가치세법 제27조6호). 단, 자기가 쓸 물건이어야 하고, 되팔 물건은 금액과 관계없이 수입신고하고 세금을 내야 합니다. 면세로 들여온 물건을 되팔면 관세법 위반으로 처벌받을 수 있습니다.</p>
+
+<h2>물건값에는 무엇이 들어가나요?</h2>
+<p>한도를 따지는 물건값은 물건 대금에 <strong>현지 판매세와 현지 내륙 배송비</strong>를 더한 금액입니다. 한국까지 오는 <strong>국제배송비와 보험료</strong>는 명확히 구분되면 빼고 봅니다(시행규칙 제45조②1호 괄호). 그래서 물건값 145달러에 국제배송비 30달러라면 한도 안입니다.</p>
+
+<h2>한도를 넘으면 얼마를 내나요?</h2>
+<p>한도를 넘으면 공제 없이 <strong>물건값 + 국제배송비 + 보험료 전체</strong>가 과세가격이 됩니다(관세법 제30조①6호). 세금은 관세청 예상세액 조회와 같은 식으로 계산합니다.</p>
+<ul>
+  <li><strong>관세</strong> = 과세가격 × 관세율</li>
+  <li><strong>부가가치세</strong> = (과세가격 + 관세 + 개별소비세 + 교육세) × 10% (부가가치세법 제29조②)</li>
+  <li>원화 환산은 관세청이 매주 정하는 <strong>과세환율</strong>을 씁니다(관세법 제18조). 카드사 결제 환율과 다릅니다.</li>
+</ul>
+
+<h2>예시: 중국에서 180달러 패딩, 국제배송비 20달러</h2>
+<p>과세환율 1,342.82원이면 물건값 180달러는 150달러를 넘어 과세됩니다. 과세가격은 200달러 × 1,342.82원 = 268,564원, 관세는 13%인 34,913원, 부가세는 (268,564 + 34,913) × 10% = 30,347원으로 <strong>세금 합계 65,260원</strong>입니다. 같은 패딩을 미국 쇼핑몰에서 특송으로 받으면 200달러 이하라 0원입니다.</p>
+
+<h2>자주 쓰는 품목의 기본 관세율</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>품목</th><th>기본세율</th></tr></thead>
+  <tbody>
+    <tr><td>의류·속옷·신발·양말·수영복·우산·벨트·텐트</td><td>13%</td></tr>
+    <tr><td>화장품·향수·건강기능식품·가방·지갑·시계·장난감·주방용품·가구</td><td>8%</td></tr>
+    <tr><td>샴푸·헤어제품, 비스킷·쿠키, 유모차, 버진올리브유</td><td>5%</td></tr>
+    <tr><td>녹차·홍차</td><td>40%</td></tr>
+    <tr><td>조제분유</td><td>36%</td></tr>
+    <tr><td>책·잡지, 디지털카메라</td><td>0%</td></tr>
+  </tbody>
+</table>
+</div>
+<p>관세청 해외직구물품 예상세액 조회에 나오는 기본관세율입니다(2026년 11월 29일 확인). 같은 품목이라도 재질·용도에 따라 세율이 달라질 수 있고, 원산지가 FTA 체결국이면 협정세율이 더 낮을 수 있습니다. 정확한 세율은 관세청 고객지원센터(국번 없이 125)에서 확인하세요.</p>
+
+<h2>합산과세: 나눠 사도 합쳐서 봅니다</h2>
+<p>소액 면세를 받으려고 나눠 들여오는 물건은 합쳐서 한도를 봅니다. 관세청 안내에 따르면 다음 두 경우가 합산 대상입니다.</p>
+<ul>
+  <li>하나의 운송장(B/L·AWB)으로 들어온 물건을 한도 안으로 나눠 통관하는 경우 (배송대행지 합배송 포함)</li>
+  <li>같은 해외 판매자에게 <strong>같은 날 구매한</strong> 물건을 나눠 들여오는 경우</li>
+</ul>
+<p>예전에는 입항일이 같으면 합쳤지만 이 기준은 2022년 11월에 없어졌습니다. 그래서 다른 날 다른 판매자에게 산 물건은 같은 날 도착해도 따로 봅니다. 합산 대상이면 계산기의 물건 2·3 칸에 함께 넣으세요.</p>
+
+<h2>자주 묻는 질문</h2>
+<h3>세금이 1만원이 안 되면요?</h3>
+<p>세관이 걷어야 할 세금(관세와 부가세 등 합계)이 1만원 미만이면 걷지 않습니다(관세법 제40조, 시행령 제37조). 다만 한도를 넘는 물건은 부가세만으로도 보통 2만원이 넘어 이 규정이 적용되는 경우는 드뭅니다.</p>
+<h3>술은요?</h3>
+<p>술은 150달러 이하·1병(1L)까지 관세와 부가세만 면제되고 주세와 교육세는 냅니다. 술은 세율 구조가 달라 이 계산기에서 뺐습니다. 관세청 예상세액 조회를 이용하세요.</p>
+<h3>우체국 EMS로 받으면 다른가요?</h3>
+<p>미국 200달러 특례는 특송 목록통관에 대한 것이라 국제우편은 150달러로 계산했습니다. 우편물이나 여행자 휴대품에는 관세와 내국세를 합친 간이세율이 적용될 수 있어(관세법 제81조, 시행령 제96조) 실제 세액이 이 계산기와 다를 수 있습니다.</p>
+<h3>세금은 어떻게 내나요?</h3>
+<p>한도를 넘으면 보통 특송업체나 관세사가 대신 수입신고하고 세금 납부를 안내합니다. 개인통관고유부호가 있어야 통관이 진행되니 주문할 때 정확히 적으세요.</p>
+<h3>해외에서 산 주식이나 연말 다른 세금도 궁금해요</h3>
+<p>해외주식을 팔았다면 <a href="../foreign-stock-tax/">해외주식 양도소득세 계산기</a>, 부업으로 판매를 한다면 <a href="../vat/">부가가치세 계산기</a>를 함께 보세요.</p>
