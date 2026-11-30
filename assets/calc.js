@@ -1267,6 +1267,24 @@
     return { wage, ot, night, hol8, holOver, small, otPay, nightPay, hol8Pay, holOverPay, total, plain, premium: total - plain };
   }
 
+  // ---------- 미사용 연차수당 (근로기준법 제60조⑤⑦·제61조, 시행령 제6조, 고용노동부 빠른인터넷상담) ----------
+  // 시간급 통상임금 × 1일 소정근로시간 × 남은 일수. kind: month(월 통상임금 ÷ base) / day(÷ daily) / hour
+  // unit 'hour'면 unused를 시간으로 본다. promoted: 회사가 사용 촉진 절차를 모두 지킴 → 보상 의무 없음, small: 상시 4명 이하
+  function unusedLeavePay(o) {
+    const wage = Math.max(0, zn(o.wage)), daily = o.daily > 0 ? Math.min(8, o.daily) : 8, base = o.base > 0 ? o.base : 209;
+    const unused = Math.max(0, zn(o.unused));
+    const hourly = o.kind === 'hour' ? wage : o.kind === 'day' ? wage / daily : wage / base;
+    const hours = o.unit === 'hour' ? unused : unused * daily;
+    const full = hourly * hours;
+    return { hourly, daily, hours, perDay: hourly * daily, full, pay: o.small || o.promoted ? 0 : full };
+  }
+  // 1년 이상 근로자의 사용 촉진 기한(제61조①): 만료 6개월 전을 기준으로 10일 이내 촉구, 만료 2개월 전까지 시기 지정 통보
+  // 만료일 12-31 → 7-1~7-10, 10-31 (고용노동부 상담 답변의 회계연도 예시와 같음)
+  function leavePromotion(end) {
+    const next = addDays(end, 1), first = addMonths(next, -6);
+    return { firstFrom: first, firstTo: addDays(first, 9), secondBy: addDays(addMonths(next, -2), -1), payFrom: next };
+  }
+
   // ---------- 주택 취득세 (개인 유상거래) ----------
   // 지방세법(법률 제21308호, 시행 2026. 7. 1.) 제11조①8호: 6억 이하 1%, 6억 초과 9억 이하 (가액×2/3억원 − 3)×1/100
   // (소수점 이하 다섯째 자리 반올림), 9억 초과 3%. 제13조의2①: 조정 2주택·비조정 3주택 4%+2%×2=8%, 조정 3주택+·비조정 4주택+ 12%.
@@ -1415,7 +1433,7 @@
     FSTOCK, foreignTrade, foreignStockTax, foreignStockPlan,
     GIFT, giftRate, giftTax, giftDeadline,
     VAT, vatCardRule, vatDeadline, simpleVat, generalVat,
-    OVERTIME, hourlyFromMonthly, hm, shiftHours, overtimeDay, overtimeMonth,
+    OVERTIME, hourlyFromMonthly, hm, shiftHours, overtimeDay, overtimeMonth, unusedLeavePay, leavePromotion,
     ACQ, acqRate, acqTax,
     CARACQ, carAcqTax,
     DUTY, dutyTax,

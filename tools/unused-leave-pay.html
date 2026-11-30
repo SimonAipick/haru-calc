@@ -1,0 +1,140 @@
+<!--
+{"slug": "unused-leave-pay", "title": "연차수당 계산기 (미사용 연차)", "category": "직장·급여", "order": 2.5,
+ "short": "남은 연차, 돈으로 얼마",
+ "description": "월급이나 시급과 남은 연차 일수를 넣으면 미사용 연차수당을 계산합니다. 반차·시간 단위, 209시간 기준 통상시급, 연차 사용 촉진 기한, 퇴사할 때 정산까지 근로기준법 기준으로 확인하세요.",
+ "lead": "올해 못 쓴 연차가 있다면 수당으로 얼마인지 계산합니다. 회사가 연차 사용 촉진을 했는지에 따라 받을 수 있는지도 함께 확인하세요."}
+-->
+<!-- 근거 (2026-11-30 확인)
+     근로기준법 [법률 제21533호, 시행 2026. 10. 8.] law.go.kr 본문: 제11조①②, 제36조(퇴직 14일), 제49조(시효 3년),
+       제60조①②④⑤(통상임금 또는 평균임금)⑦(1년 행사하지 않으면 소멸, 1년 미만은 최초 1년 근로가 끝날 때까지), 제61조①②(사용 촉진)
+       https://www.law.go.kr/LSW/lsInfoP.do?lsId=001872&efYd=20261008
+     고용노동부 빠른인터넷상담: 권리가 소멸한 다음 날 발생(대법 94다47155), 규정 없으면 휴가청구권이 있는 마지막 달의 통상임금, 월급 ÷ 209시간, 2024.12.19. 통상임금 법리는 이후 산정분부터
+       https://www.moel.go.kr/minwon/fastcounsel/fastcounselView.do?inetDcssMngId=202503111238245850414
+       퇴직 시 14일 이내 https://www.moel.go.kr/minwon/fastcounsel/fastcounselView.do?inetDcssMngId=202408011021282320907
+       주휴 외 유급시간이 있으면 226시간 등 https://www.moel.go.kr/minwon/fastcounsel/fastcounselView.do?inetDcssMngId=202204071257323341000
+       회계연도 촉진 예시(7.1~7.10, 10.31) https://www.moel.go.kr/minwon/fastcounsel/fastcounselView.do?inetDcssMngId=202509090357251200376 (검색 결과로 확인)
+     대법원 2022. 9. 7. 선고 2022다245419 (1년 초과 2년 이하 최대 26일, 1년 만료 퇴직은 최대 11일)
+       https://www.law.go.kr/LSW/precInfoP.do?mode=0&precSeq=230957
+     고용노동부 보도자료 2021-12-16 행정해석 변경 https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=13052 -->
+<form id="f" class="calc" novalidate>
+  <div class="grid2">
+    <label>통상임금 <small>기본급 + 매달 고정으로 받는 수당</small><input class="money" id="wage" inputmode="numeric" placeholder="예: 3,000,000"></label>
+    <label>입력한 금액은
+      <select id="kind">
+        <option value="month" selected>월급 (월 통상임금)</option>
+        <option value="day">일급</option>
+        <option value="hour">시급</option>
+      </select>
+    </label>
+    <label>남은 연차 <small>반차는 0.5</small><input type="number" id="unused" inputmode="decimal" min="0" step="0.5" placeholder="예: 5"></label>
+    <label>단위
+      <select id="unit">
+        <option value="day" selected>일</option>
+        <option value="hour">시간</option>
+      </select>
+    </label>
+    <label>하루 근로시간 <small>계약한 시간, 최대 8</small><input type="number" id="daily" inputmode="decimal" min="1" max="8" step="0.5" value="8"></label>
+    <label id="box-base">월 기준시간 <small>주 40시간이면 209</small><input type="number" id="base" inputmode="numeric" min="1" step="1" value="209"></label>
+    <label>연차 사용 기한 <small>이날까지 안 쓰면 사라짐</small><input type="date" id="end" value="2026-12-31"></label>
+    <label>근속
+      <select id="first">
+        <option value="" selected>1년 이상</option>
+        <option value="1">입사 1년 미만에 생긴 연차</option>
+      </select>
+    </label>
+  </div>
+  <label class="check"><input type="checkbox" id="promoted"> 회사가 서면으로 사용 촉진을 두 번(촉구 + 시기 지정) 다 했다</label>
+  <label class="check"><input type="checkbox" id="small"> 상시 근로자가 4명 이하인 사업장이다</label>
+  <button type="submit">연차수당 계산하기</button>
+</form>
+<div id="out" class="result" aria-live="polite"></div>
+<script>
+(function () {
+  function sync() { UI.$('box-base').hidden = UI.val('kind') !== 'month'; }
+  UI.$('kind').addEventListener('change', sync);
+  sync();
+  UI.bind('f', 'out', function () {
+    const wage = UI.num('wage'), unused = UI.num('unused');
+    if (!wage || !unused) return null;
+    const o = { wage: wage, kind: UI.val('kind'), unused: unused, unit: UI.val('unit'), daily: UI.num('daily'), base: UI.num('base'),
+      promoted: UI.$('promoted').checked, small: UI.$('small').checked };
+    const r = Calc.unusedLeavePay(o), end = UI.date('end'), notes = [];
+    const rows = [['통상시급', Calc.won(Math.round(r.hourly))], ['연차 1일 (' + Calc.comma(r.daily, 1) + '시간)', Calc.won(Math.round(r.perDay))],
+      ['남은 연차', Calc.comma(r.hours, 1) + '시간분']];
+    if (o.small) notes.push('상시 4명 이하 사업장에는 연차 규정(제60조)이 적용되지 않아 법정 연차수당은 없습니다. 근로계약서나 취업규칙에 연차를 주기로 했다면 그 약속대로 받습니다. 약속이 있다면 이 금액이 기준이 됩니다: <strong>' + Calc.won(Math.round(r.full)) + '</strong>');
+    else if (o.promoted) notes.push('회사가 법에서 정한 사용 촉진 절차를 모두 지켰다면 안 쓴 연차는 수당 없이 사라집니다(제61조). 촉진이 없었다면 받을 금액은 <strong>' + Calc.won(Math.round(r.full)) + '</strong>입니다. 회사가 정해 준 날에 출근해 실제로 일했다면 상황이 다를 수 있으니 고용노동부(1350)에 확인하세요.');
+    if (end) {
+      const first = UI.val('first') === '1';
+      const p = Calc.leavePromotion(end);
+      rows.push(['수당이 생기는 날 (쓰지 않았을 때)', Calc.fmtDate(p.payFrom)]);
+      if (!first) {
+        rows.push(['회사의 1차 서면 촉구 기한', Calc.fmtDate(p.firstFrom) + ' ~ ' + Calc.fmtDate(p.firstTo)]);
+        rows.push(['회사의 2차 시기 지정 기한', Calc.fmtDate(p.secondBy) + '까지']);
+        notes.push('위 두 기한 안에 회사가 서면으로 통보하지 않았다면 사용 촉진을 한 것으로 보기 어려워, 남은 연차는 수당으로 받을 수 있습니다.');
+      } else notes.push('입사 1년 미만에 생긴 연차의 촉진 기한은 따로 있습니다. 최초 1년이 끝나기 3개월 전 기준 10일 안에 촉구, 1개월 전까지 시기 지정입니다(나중에 생긴 연차는 1개월 전 기준 5일 안에 촉구, 10일 전까지 지정).');
+      const y = end.getFullYear(), min = y >= 2027 ? 10700 : y === 2026 ? 10320 : 0;
+      if (min && r.hourly < min) notes.push('통상시급이 ' + y + '년 최저시급(' + Calc.won(min) + ')보다 낮습니다. 금액과 기준시간을 다시 확인하세요.');
+      notes.push('회사 규정이 없으면 ' + y + '년 ' + (end.getMonth() + 1) + '월(연차를 쓸 수 있는 마지막 달)의 통상임금으로 계산합니다. 그 뒤에 오른 임금은 반영되지 않습니다.');
+    }
+    notes.push('세금과 4대보험을 떼기 전 금액입니다.');
+    return UI.result([r.pay ? '미사용 연차수당 (세전)' : '법정 연차수당', Calc.won(Math.round(r.pay))], rows, notes);
+  });
+})();
+</script>
+<!-- guide -->
+<h2>연차수당 계산 공식</h2>
+<p class="formula">연차수당 = 통상시급 × 하루 근로시간 × 남은 연차 일수</p>
+<p class="formula">통상시급 = 월 통상임금 ÷ 209시간 (주 40시간, 주휴 8시간 기준)</p>
+<p>209시간은 (주 40시간 + 주휴 8시간) × 365일 ÷ 7일 ÷ 12개월입니다. 토요일 일부를 유급으로 주는 회사라면 226시간처럼 더 큰 숫자를 쓰기도 하니, 근로계약서나 급여명세서의 월 기준시간을 확인해 넣으세요.</p>
+<p>근로기준법 제60조⑤는 연차 기간에 취업규칙 등에서 정하는 <strong>통상임금 또는 평균임금</strong>을 주도록 합니다. 회사 규정이 평균임금으로 되어 있으면 1일 평균임금을 '일급' 칸에 넣어 계산하세요.</p>
+
+<h2>월급별 연차 1일 금액</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>월 통상임금</th><th>통상시급</th><th>1일 (8시간)</th><th>5일</th><th>10일</th></tr></thead>
+  <tbody>
+    <tr><td>2,156,880원 (2026년 최저)</td><td>10,320원</td><td>82,560원</td><td>412,800원</td><td>825,600원</td></tr>
+    <tr><td>250만원</td><td>11,962원</td><td>95,694원</td><td>478,469원</td><td>956,938원</td></tr>
+    <tr><td>300만원</td><td>14,354원</td><td>114,833원</td><td>574,163원</td><td>1,148,325원</td></tr>
+    <tr><td>400만원</td><td>19,139원</td><td>153,110원</td><td>765,550원</td><td>1,531,100원</td></tr>
+    <tr><td>500만원</td><td>23,923원</td><td>191,388원</td><td>956,938원</td><td>1,913,876원</td></tr>
+  </tbody>
+</table>
+</div>
+<p>중간에 반올림하지 않고 마지막 금액만 원 단위로 반올림했습니다. 회사마다 끝수 처리가 달라 몇 원 차이가 날 수 있습니다.</p>
+
+<h2>어느 달 월급으로 계산하나요?</h2>
+<p>연차는 생긴 날부터 1년 동안 쓰지 않으면 사라지고(제60조⑦), 수당은 그 <strong>다음 날</strong> 생깁니다. 고용노동부는 회사 규정이 따로 없으면 <strong>연차를 쓸 수 있는 마지막 달의 통상임금</strong>으로 준다고 안내합니다. 12월 31일까지 써야 하는 연차라면 12월 월급이 기준이라서, 수당을 1월 월급날에 받더라도 1월에 오른 연봉이 아니라 12월 통상임금으로 계산합니다.</p>
+
+<h2>연차 사용 촉진: 수당을 못 받는 경우</h2>
+<p>회사가 다음 두 단계를 <strong>모두 서면으로</strong> 했는데도 쓰지 않았다면, 회사는 남은 연차를 돈으로 보상할 의무가 없습니다(제61조①).</p>
+<ol>
+  <li><strong>1차 촉구:</strong> 사용 기한이 끝나기 6개월 전을 기준으로 10일 안에, 사람마다 남은 일수를 알려 주고 언제 쓸지 정해 달라고 요구합니다.</li>
+  <li><strong>2차 시기 지정:</strong> 요구를 받고 10일 안에 정하지 않으면, 기한이 끝나기 2개월 전까지 회사가 쓸 날짜를 정해 알려 줍니다.</li>
+</ol>
+<p>1월 1일에 연차를 한꺼번에 주는 회사라면 1차는 <strong>7월 1일~7월 10일</strong>, 2차는 <strong>10월 31일까지</strong>입니다. 12월에 "올해 연차 다 쓰세요"라는 공지만 있었다면 법에서 정한 촉진 절차와는 다릅니다.</p>
+<p>입사 1년 미만에 생긴 연차는 기한이 다릅니다. 최초 1년이 끝나기 3개월 전을 기준으로 10일 안에 촉구하고 1개월 전까지 시기를 정해 알려야 하며, 촉구한 뒤에 생긴 연차는 1개월 전 기준 5일 안에 촉구하고 10일 전까지 알려야 합니다(제61조②).</p>
+
+<h2>퇴사할 때 남은 연차</h2>
+<ul>
+  <li>퇴사하면 남은 연차도 수당으로 정산합니다. 회사는 퇴직일부터 <strong>14일 안</strong>에 임금과 함께 지급해야 합니다(제36조, 당사자가 합의하면 연장 가능).</li>
+  <li>딱 1년(365일)만 일하고 그만두면 1년 미만 연차 <strong>최대 11일</strong>까지만 인정됩니다. 1년을 채우고 다음 날에도 근로관계가 이어지면 15일이 더 생겨 <strong>최대 26일</strong>입니다(대법원 2022다245419).</li>
+  <li>올해 연차가 며칠 생겼는지는 <a href="../annual-leave/">연차 계산기</a>, 퇴직금은 <a href="../severance/">퇴직금 계산기</a>에서 확인하세요.</li>
+</ul>
+
+<h2>계산 예시</h2>
+<h3>월 통상임금 300만원, 연차 5일이 남은 경우</h3>
+<p>3,000,000 ÷ 209 ≈ 14,354원, 하루 8시간이면 약 114,833원, 5일이면 <strong>574,163원</strong>입니다.</p>
+<h3>시급 10,320원, 하루 8시간, 3.5일이 남은 경우</h3>
+<p>10,320 × 8 × 3.5 = <strong>288,960원</strong>입니다.</p>
+
+<h2>자주 묻는 질문</h2>
+<h3>통상임금에 무엇이 들어가나요?</h3>
+<p>기본급과, 정해진 근로의 대가로 정기적·일률적으로 주는 수당이 들어갑니다. 연장·야간·휴일수당은 빠집니다. 2024년 12월 19일 대법원 판결로 바뀐 통상임금 기준은 그날 이후 통상임금을 산정하는 경우부터 적용된다고 고용노동부가 안내합니다. 정기상여금처럼 애매한 항목은 회사 규정과 함께 확인하세요.</p>
+<h3>단시간 근로자(아르바이트)는요?</h3>
+<p>단시간 근로자의 연차는 시간 단위로 주는 경우가 많습니다. 회사가 알려 준 남은 시간을 '시간' 단위로 넣고 시급을 고르면 바로 계산됩니다.</p>
+<h3>연차수당을 안 주면요?</h3>
+<p>연차수당도 임금이라 임금 체불로 노동포털이나 지방고용노동관서에 진정할 수 있습니다. 임금채권은 3년 동안 청구하지 않으면 시효로 사라집니다(제49조).</p>
+<h3>5인 미만 사업장도 받나요?</h3>
+<p>상시 4명 이하 사업장에는 연차 규정이 적용되지 않습니다. 근로계약서나 취업규칙에 연차를 주기로 적었다면 그 약속에 따릅니다.</p>
+<p class="note">이 계산기는 법정 기준으로 어림한 금액입니다. 회사 취업규칙이나 단체협약이 더 유리하면 그에 따르고, 개별 사정은 고용노동부 고객상담센터(국번 없이 1350)에 확인하세요.</p>

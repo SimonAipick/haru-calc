@@ -654,6 +654,28 @@ eq('mixed cv1', dt6.lines[0].cv, 143000, 0); eq('mixed cv2', dt6.lines[1].cv, 85
 eq('books 0 & vat free', C.dutyTax({ items: [{ price: 300, cat: 'books' }], fx: FX }).pay, 0, 0);
 eq('custom rate 0 vat only', C.dutyTax({ items: [{ price: 200, cat: 'custom', rate: 0 }], fx: 1000 }).pay, 20000, 0);
 
+// 미사용 연차수당: 월 통상임금 3,135,000 ÷ 209 = 15,000원 × 8h = 하루 120,000원 × 5일 = 600,000원
+var ul = C.unusedLeavePay({ wage: 3135000, kind: 'month', unused: 5 });
+eq('ul hourly', ul.hourly, 15000, 0.001); eq('ul perDay', ul.perDay, 120000, 0.001); eq('ul pay', ul.pay, 600000, 0.001);
+// 시급 10,320원, 반차 포함 3.5일 → 28h × 10,320 = 288,960원
+eq('ul hour 3.5d', C.unusedLeavePay({ wage: 10320, kind: 'hour', unused: 3.5 }).pay, 288960, 0.001);
+// 일급 100,000원, 하루 8시간 → 시급 12,500원, 2일 200,000원 / 시간 단위 20h → 250,000원
+eq('ul day 2d', C.unusedLeavePay({ wage: 100000, kind: 'day', unused: 2 }).pay, 200000, 0.001);
+eq('ul 20h', C.unusedLeavePay({ wage: 100000, kind: 'day', unit: 'hour', unused: 20 }).pay, 250000, 0.001);
+// 하루 4시간 계약, 시급 12,000원, 3일 → 12h × 12,000 = 144,000원. 월 기준시간 226: 2,260,000 ÷ 226 = 10,000원 × 8h × 1일
+eq('ul 4h', C.unusedLeavePay({ wage: 12000, kind: 'hour', daily: 4, unused: 3 }).pay, 144000, 0.001);
+eq('ul base 226', C.unusedLeavePay({ wage: 2260000, kind: 'month', base: 226, unused: 1 }).pay, 80000, 0.001);
+// 사용 촉진 완료·4명 이하 → 법정 수당 0 (원래 금액은 full)
+var ulp = C.unusedLeavePay({ wage: 3135000, kind: 'month', unused: 5, promoted: true });
+eq('ul promoted', ulp.pay, 0, 0); eq('ul promoted full', ulp.full, 600000, 0.001);
+eq('ul small', C.unusedLeavePay({ wage: 3135000, kind: 'month', unused: 5, small: true }).pay, 0, 0);
+// 촉진 기한: 2026-12-31 만료 → 7/1~7/10, 10/31, 수당 발생 2027-01-01 / 2027-03-14 만료 → 9/15~9/24, 1/14
+var lp = C.leavePromotion(D('2026-12-31'));
+eq('lp from', C.fmtDate(lp.firstFrom), '2026년 7월 1일 (수)'); eq('lp to', C.fmtDate(lp.firstTo), '2026년 7월 10일 (금)');
+eq('lp second', C.fmtDate(lp.secondBy), '2026년 10월 31일 (토)'); eq('lp pay', C.fmtDate(lp.payFrom), '2027년 1월 1일 (금)');
+var lp2 = C.leavePromotion(D('2027-03-14'));
+eq('lp2 from', C.fmtDate(lp2.firstFrom), '2026년 9월 15일 (화)'); eq('lp2 second', C.fmtDate(lp2.secondBy), '2027년 1월 14일 (목)');
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
