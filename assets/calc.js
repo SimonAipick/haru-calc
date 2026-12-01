@@ -169,10 +169,18 @@
     else cap = Math.max(20 * MAN, 50 * MAN - (g - 12000 * MAN) / 2);
     return Math.min(raw, cap);
   }
-  // 자녀세액공제: kids = 기본공제 대상 8세 이상 자녀 수, birth = 올해 출산·입양한 자녀가 몇째인지(0이면 없음)
+  // 자녀세액공제(소득세법 제59조의2, 법률 제21548호 2026. 4. 21. 개정·부칙 제2조): 본칙 13세 이상, 2026년 9세·2027년 10세·2028년 11세·2029년 12세 이상,
+  //   2017년생은 이 경과 규정에서 빠져 13세부터. 결국 2026~2029년에는 2016년생까지, 2030년부터 13세 이상 (2026-12-01 law.go.kr 원문 확인)
+  // kids = 기본공제 대상이면서 childCreditAge를 만족하는 자녀·손자녀 수, birth = 올해 출산·입양한 자녀가 몇째인지(0이면 없음, 쌍둥이 등은 배열)
+  function childCreditAge(birthYear, taxYear) {
+    const y = taxYear || 2026, age = y - birthYear;
+    if (y <= 2025) return age >= 8;
+    if (y >= 2030 || birthYear === 2017) return age >= 13;
+    return age >= 9 + (y - 2026);
+  }
   function childTaxCredit(kids, birth) {
     let c = kids <= 0 ? 0 : kids === 1 ? 25 * MAN : 55 * MAN + Math.max(0, kids - 2) * 40 * MAN;
-    if (birth) c += [0, 30, 50, 70][Math.min(3, birth)] * MAN;
+    [].concat(birth || 0).forEach((b) => { c += [0, 30, 50, 70][Math.min(3, b)] * MAN; });
     return c;
   }
   // 신용카드 등 소득공제 (조특법 제126조의2 ②⑩⑪, 2026년 사용분). kids = 20세 이하 자녀등 수
@@ -309,7 +317,7 @@
     const card = cardDeduction({ gross: g, credit: n('credit'), debit: n('debit'), market: n('market'), transit: n('transit'),
       culture: n('culture'), kids: n('kids20') });
     // 공통 세액공제
-    const child = childTaxCredit(n('kids8'), n('birth'));
+    const child = childTaxCredit(n('kids8'), o.birth);
     const pensionRate = g <= 5500 * MAN ? 0.15 : 0.12;
     const savings = Math.min(n('pensionSavings'), 600 * MAN);
     const pensionAcct = Math.min(savings + n('irp'), 900 * MAN) * pensionRate;
@@ -344,6 +352,59 @@
       r.refundTotal = r.refund + r.refundLocal;
     }
     return r;
+  }
+
+  // 맞벌이 부부: 부양가족을 누가 공제받을 때 두 사람 세금 합계가 가장 적은지 모든 조합을 비교 (2026년 귀속)
+  // 소득세법 제50조①3호(거주자와 배우자의 직계존속·형제자매 포함)·③, 제51조, 제53조④⑤(나이는 과세기간 중 해당되는 날이 있으면 적용), 제59조의2, 제59조의4①~③, 시행령 제106조
+  // 조특법 제126조의2③·시행령 제121조의2③(직계존비속 카드, 다른 거주자의 기본공제를 받은 자 제외, 형제자매 제외)⑱(카드 한도 자녀)
+  // dep: { rel: 'child'|'parent'|'sibling', year(출생연도), disabled, lowIncome(소득금액 100만원 이하), birth(올해 출산·입양 몇째), medical, edu, credit, debit }
+  function dependentInfo(d, taxYear) {
+    const y = taxYear || 2026, age = y - d.year, low = d.lowIncome !== false, child = d.rel === 'child', parent = d.rel === 'parent';
+    const ageOk = !!d.disabled || (child ? age <= 20 : parent ? age >= 60 : age <= 20 || age >= 60);
+    const basic = low && ageOk;
+    return { age, basic, elderly: basic && age >= 70, disabled: basic && !!d.disabled,
+      childCredit: basic && child && childCreditAge(d.year, y), cardKid: basic && child,
+      birth: basic && child ? (d.birth || 0) : 0,
+      medicalSpecial: !!d.disabled || age >= 65 || age <= 7, // 과세기간 개시일 현재 6세 이하
+      eduOk: !parent, cardOk: low && d.rel !== 'sibling' };
+  }
+  function coupleTax(who, deps, hasSpouse, taxYear) {
+    const x = { gross: who.gross, pension: who.pension, insurance4: who.insurance4, irp: who.pensionAcct, woman: who.woman,
+      people: 1 + (hasSpouse ? 1 : 0), elderly: 0, disabled: 0, kids20: 0, kids8: 0, birth: [], credit: who.credit || 0, debit: who.debit || 0,
+      medicalGeneral: 0, medicalSpecial: who.medical || 0, education: 0, market: 0, transit: 0, culture: 0 };
+    deps.forEach((d) => {
+      const i = dependentInfo(d, taxYear);
+      if (i.basic) x.people++;
+      if (i.elderly) x.elderly++;
+      if (i.disabled) x.disabled++;
+      if (i.cardKid) x.kids20++;
+      if (i.childCredit) x.kids8++;
+      if (i.birth) x.birth.push(i.birth);
+      x[i.medicalSpecial ? 'medicalSpecial' : 'medicalGeneral'] += d.medical || 0;
+      if (i.eduOk) x.education += d.edu || 0;
+      if (i.cardOk) { x.credit += d.credit || 0; x.debit += d.debit || 0; }
+    });
+    const r = yearEndTax(x);
+    return { decided: r.decided, total: r.decided + r.local, detail: r };
+  }
+  function coupleDependents(o) {
+    const deps = o.deps || [], n = deps.length, ty = o.taxYear;
+    const meDep = o.me.gross <= 500 * MAN, spDep = o.sp.gross <= 500 * MAN;
+    const run = (mask) => {
+      const mine = deps.filter((d, i) => mask >> i & 1), theirs = deps.filter((d, i) => !(mask >> i & 1));
+      const me = coupleTax(o.me, mine, spDep && !meDep, ty), sp = coupleTax(o.sp, theirs, meDep && !spDep, ty);
+      return { mask, me, sp, total: me.total + sp.total };
+    };
+    const allMe = run((1 << n) - 1), allSp = run(0);
+    let best = allSp.total < allMe.total ? allSp : allMe;
+    for (let m = 1; m < (1 << n) - 1; m++) { const r = run(m); if (r.total < best.total) best = r; }
+    return { allMe, allSp, best, who: deps.map((d, i) => (best.mask >> i & 1 ? 'me' : 'sp')), info: deps.map((d) => dependentInfo(d, ty)) };
+  }
+  // 연봉(총급여)에서 국민연금과 건강·장기요양·고용보험 연간 본인 부담액 어림 (매달 같은 금액, 상·하반기 국민연금 상한 다름)
+  function yearInsurance(gross) {
+    const half = (at) => socialInsurance({ pay: gross / 12, at: parseDate(at) });
+    const a = half('2026-01-01'), b = half('2026-07-01');
+    return { pension: 6 * (a.pension + b.pension), insurance4: 6 * (a.employee - a.pension + b.employee - b.pension) };
   }
 
   // ---------- 금융 ----------
@@ -1416,7 +1477,7 @@
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, loan, savings, age, bmi,
     UNEMPLOYMENT: UI_RULES, unemployment, parentalLeave, brokerage, BASE_RATE, legalConversionRate, SERVICE, discharge,
-    earnedIncomeDeduction, incomeTax, earnedTaxCredit, childTaxCredit, cardDeduction, cardPlan, deductionSaving, medicalCredit, MEDICAL, medicalDetail, medicalCouple, EDU, eduPerson, eduCredit, yearEndTax,
+    earnedIncomeDeduction, incomeTax, earnedTaxCredit, childTaxCredit, cardDeduction, cardPlan, deductionSaving, medicalCredit, MEDICAL, medicalDetail, medicalCouple, EDU, eduPerson, eduCredit, yearEndTax, childCreditAge, dependentInfo, coupleDependents, yearInsurance,
     CAR_TAX, carCcRate, carAge, carTax,
     homelessStart, homelessPoints, dependentPoints, accountPoints, spouseAccountPoints, housingScore,
     PENSION, pensionCredit, prepaymentFee, loanStampTax, refinance,

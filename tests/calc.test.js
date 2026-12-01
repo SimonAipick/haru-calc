@@ -676,6 +676,44 @@ eq('lp second', C.fmtDate(lp.secondBy), '2026년 10월 31일 (토)'); eq('lp pay
 var lp2 = C.leavePromotion(D('2027-03-14'));
 eq('lp2 from', C.fmtDate(lp2.firstFrom), '2026년 9월 15일 (화)'); eq('lp2 second', C.fmtDate(lp2.secondBy), '2027년 1월 14일 (목)');
 
+// 자녀세액공제 나이 (소득세법 부칙 법률 제21548호): 2016년생까지 2026~2029년 대상, 2017년생은 2030년(13세)부터
+eq('cc 2016', C.childCreditAge(2016, 2026), true); eq('cc 2017', C.childCreditAge(2017, 2026), false); eq('cc 2018/26', C.childCreditAge(2018, 2026), false);
+eq('cc 2017/27', C.childCreditAge(2017, 2027), false); eq('cc 2016/29', C.childCreditAge(2016, 2029), true); eq('cc 2018/29', C.childCreditAge(2018, 2029), false);
+eq('cc 2017/30', C.childCreditAge(2017, 2030), true); eq('cc 2018/30', C.childCreditAge(2018, 2030), false); eq('cc 2017/25', C.childCreditAge(2017, 2025), true);
+eq('twins birth', C.childTaxCredit(0, [1, 2]), 800000);
+// 부양가족 요건
+var di = function (rel, year, x) { return C.dependentInfo(Object.assign({ rel: rel, year: year }, x || {})); };
+eq('di child 2006', di('child', 2006).basic, true); eq('di child 2005', di('child', 2005).basic, false); eq('di child 2005 dis', di('child', 2005, { disabled: true }).basic, true);
+eq('di parent 1966', di('parent', 1966).basic, true); eq('di parent 1967', di('parent', 1967).basic, false);
+eq('di elderly 1956', di('parent', 1956).elderly, true); eq('di elderly 1957', di('parent', 1957).elderly, false);
+eq('di income', di('parent', 1950, { lowIncome: false }).basic, false); eq('di sib card', di('sibling', 2010).cardOk, false);
+eq('di med 2019', di('child', 2019).medicalSpecial, true); eq('di med 2018', di('child', 2018).medicalSpecial, false); eq('di med 1961', di('parent', 1961).medicalSpecial, true);
+// 총급여 5천만(본인)·1억(배우자), 2010년생 자녀 1명, 4대보험 0으로 계산
+// 5천: 과표 3,625만 → 산출 417.75만 − 66 − 13 = 338.75만 / 자녀 올리면 과표 3,475만 → 395.25 − 66 − 25 − 13 = 291.25만
+// 1억: 과표 8,375만 → 1,434 − 50 − 13 = 1,371만 / 자녀 올리면 과표 8,225만 → 1,398 − 50 − 25 − 13 = 1,310만
+var P = { gross: 5e7 }, H = { gross: 1e8 }, kid = { rel: 'child', year: 2010 };
+var cp = C.coupleDependents({ me: P, sp: H, deps: [kid] });
+eq('cp allMe me', cp.allMe.me.decided, 2912500); eq('cp allMe sp', cp.allMe.sp.decided, 13710000);
+eq('cp allSp me', cp.allSp.me.decided, 3387500); eq('cp allSp sp', cp.allSp.sp.decided, 13100000);
+eq('cp best total', cp.best.total, 18136250); eq('cp who', cp.who[0], 'sp'); eq('cp gain', cp.allMe.total - cp.best.total, 148500);
+// 같은 급여 5천만, 자녀 2명: 한 사람에게 모으면 과표 3,325만 → 372.75 − 66 − 55 − 13 = 238.75만, 합 577.5만 ×1.1
+var c2 = C.coupleDependents({ me: P, sp: P, deps: [kid, { rel: 'child', year: 2012 }] });
+eq('c2 together', c2.best.total, 6352500); eq('c2 same', c2.who[0] === c2.who[1], true);
+// 총급여 2천만씩, 70세 이상 장애인 부모 2명: 나누면 각자 과표 575만 → 34.5 − 18.975 − 13 = 25,250원 (+지방세 2,525원)
+var gp = { rel: 'parent', year: 1950, disabled: true };
+var c3 = C.coupleDependents({ me: { gross: 2e7 }, sp: { gross: 2e7 }, deps: [gp, gp] });
+eq('c3 split', c3.best.total, 55550); eq('c3 who', c3.who[0] !== c3.who[1], true);
+eq('c3 all', c3.allMe.total, 146750 + 14675);
+// 자녀 의료비 250만: 총급여 3%(150만) 초과 100만 × 15% = 15만(표준 13만보다 유리) → 289.25만
+eq('cp medical', C.coupleDependents({ me: P, sp: H, deps: [Object.assign({ medical: 2500000 }, kid)] }).allMe.me.decided, 2892500);
+// 배우자 총급여 0 → 배우자 기본공제: 과표 3,475만 → 395.25 − 66 − 13 = 316.25만
+eq('cp single income', C.coupleDependents({ me: P, sp: { gross: 0 }, deps: [] }).best.me.decided, 3162500);
+// 부녀자 50만(소득금액 1,175만): 과표 975만 → 58.5 − 32.175 − 13 = 13.325만
+eq('cp woman', C.coupleDependents({ me: { gross: 2e7, woman: true }, sp: H, deps: [] }).best.me.decided, 133250);
+// 4대보험 어림: 월 300만 → 국민연금 142,500×12, 건강 107,850+장기요양 14,172+고용 27,000 = 149,022×12
+var yi = C.yearInsurance(36e6);
+eq('yi pension', yi.pension, 1710000); eq('yi ins', yi.insurance4, 149022 * 12, 60);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
