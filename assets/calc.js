@@ -400,6 +400,48 @@
     for (let m = 1; m < (1 << n) - 1; m++) { const r = run(m); if (r.total < best.total) best = r; }
     return { allMe, allSp, best, who: deps.map((d, i) => (best.mask >> i & 1 ? 'me' : 'sp')), info: deps.map((d) => dependentInfo(d, ty)) };
   }
+  // 중소기업 취업자 소득세 감면 (2026-12-02 law.go.kr 본문 확인)
+  // 조특법 제30조①(법률 제21467호 판): 2026-12-31까지 취업, 취업일부터 3년(청년 5년)이 되는 날이 속하는 달까지, 70%(청년 90%), 과세기간별 200만원 한도
+  // 시행령 제27조①(청년 15~34세, 병역 6년까지 빼고 계산)②(임원·최대주주와 가족·일용근로자 등 제외)③(업종)⑧(감면세액 = 산출세액 × 근로/종합 × 감면급여/총급여 × 감면율)
+  //   ⑨(근로소득세액공제 = 공제액 × (1 − 감면세액 ÷ 근로소득분 산출세액)). 농특세법 시행령 제4조⑦1호: 제30조 감면은 농특세 비과세
+  const SME = { cap: 200 * MAN, youthRate: 0.9, otherRate: 0.7, youthYears: 5, otherYears: 3, lastHire: '2026-12-31', maxMilitaryMonths: 72 };
+  function smeAge(birth, contract, militaryMonths) {
+    const age = fullYears(birth, contract);
+    const mil = Math.min(Math.max(0, militaryMonths || 0), SME.maxMilitaryMonths);
+    const adjusted = fullYears(birth, addMonths(contract, -mil));
+    return { age, adjusted, youth: age >= 15 && adjusted <= 34, senior: age >= 60 };
+  }
+  // 감면 마지막 달: 취업일부터 N년이 되는 날(취업일 + N년 − 1일)이 속하는 달의 말일
+  function smePeriod(start, youth) {
+    const years = youth ? SME.youthYears : SME.otherYears;
+    const lastDay = addDays(addMonths(start, years * 12), -1);
+    const end = new Date(lastDay.getFullYear(), lastDay.getMonth() + 1, 0);
+    const monthsIn = (y) => {
+      const a = Math.max(y * 12, start.getFullYear() * 12 + start.getMonth());
+      const b = Math.min(y * 12 + 11, end.getFullYear() * 12 + end.getMonth());
+      return Math.max(0, b - a + 1);
+    };
+    return { years, end, monthsIn };
+  }
+  // o: { gross(총급여), smePay(감면 대상 회사 총급여, 없으면 gross), rate, people(본인 포함 기본공제 인원), insurance(4대보험 등 소득공제 합계), other(근로소득세액공제 말고 다른 세액공제, 기본 13만), tax(산출세액을 알면) }
+  function smeEmployee(o) {
+    const g = Math.max(0, o.gross || 0);
+    const pay = Math.min(g, o.smePay != null ? Math.max(0, o.smePay) : g);
+    const eid = earnedIncomeDeduction(g), income = Math.max(0, g - eid);
+    const base = Math.max(0, income - 150 * MAN * Math.max(1, o.people || 1) - Math.max(0, o.insurance || 0));
+    const tax = o.tax != null && o.tax >= 0 ? o.tax : incomeTax(base);
+    const other = o.other != null ? Math.max(0, o.other) : 13 * MAN;
+    const raw = g > 0 ? tax * pay / g * o.rate : 0;
+    const reduce = Math.min(raw, SME.cap);
+    const earnedFull = earnedTaxCredit(tax, g);
+    const earnedAfter = tax > 0 ? earnedFull * (tax - reduce) / tax : 0;
+    const before = Math.floor(Math.max(0, tax - earnedFull - other));
+    const after = Math.floor(Math.max(0, tax - reduce - earnedAfter - other));
+    const saving = before - after;
+    return { gross: g, pay, eid, income, base, tax, raw, reduce, capped: raw > SME.cap, earnedFull, earnedAfter, other,
+      before, after, saving, savingTotal: saving + Math.floor(before * 0.1) - Math.floor(after * 0.1) };
+  }
+
   // 연봉(총급여)에서 국민연금과 건강·장기요양·고용보험 연간 본인 부담액 어림 (매달 같은 금액, 상·하반기 국민연금 상한 다름)
   function yearInsurance(gross) {
     const half = (at) => socialInsurance({ pay: gross / 12, at: parseDate(at) });
@@ -1477,7 +1519,7 @@
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, loan, savings, age, bmi,
     UNEMPLOYMENT: UI_RULES, unemployment, parentalLeave, brokerage, BASE_RATE, legalConversionRate, SERVICE, discharge,
-    earnedIncomeDeduction, incomeTax, earnedTaxCredit, childTaxCredit, cardDeduction, cardPlan, deductionSaving, medicalCredit, MEDICAL, medicalDetail, medicalCouple, EDU, eduPerson, eduCredit, yearEndTax, childCreditAge, dependentInfo, coupleDependents, yearInsurance,
+    earnedIncomeDeduction, incomeTax, earnedTaxCredit, childTaxCredit, cardDeduction, cardPlan, deductionSaving, medicalCredit, MEDICAL, medicalDetail, medicalCouple, EDU, eduPerson, eduCredit, yearEndTax, childCreditAge, dependentInfo, coupleDependents, yearInsurance, SME, smeAge, smePeriod, smeEmployee,
     CAR_TAX, carCcRate, carAge, carTax,
     homelessStart, homelessPoints, dependentPoints, accountPoints, spouseAccountPoints, housingScore,
     PENSION, pensionCredit, prepaymentFee, loanStampTax, refinance,

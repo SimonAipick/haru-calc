@@ -714,6 +714,31 @@ eq('cp woman', C.coupleDependents({ me: { gross: 2e7, woman: true }, sp: H, deps
 var yi = C.yearInsurance(36e6);
 eq('yi pension', yi.pension, 1710000); eq('yi ins', yi.insurance4, 149022 * 12, 60);
 
+// 중소기업 취업자 소득세 감면 (조특법 제30조, 시행령 제27조⑧⑨), 4대보험 0·본인만·다른 세액공제 13만원
+// 총급여 3천만: 과표 1,875만 → 산출 155.25만, 근로공제 74만(한도) → 감면 전 68.25만 / 감면 90% 139.725만, 근로공제 74만 × 10% = 7.4만 → 0원
+var se = C.smeEmployee({ gross: 3e7, rate: 0.9, people: 1, insurance: 0 });
+eq('sme tax', se.tax, 1552500); eq('sme reduce', se.reduce, 1397250); eq('sme earnedAfter', se.earnedAfter, 74000);
+eq('sme before', se.before, 682500); eq('sme after', se.after, 0); eq('sme saving local', se.savingTotal, 750750);
+// 같은 급여 70%: 감면 108.675만, 근로공제 22.2만 → 11.375만
+eq('sme 70', C.smeEmployee({ gross: 3e7, rate: 0.7, people: 1, insurance: 0 }).after, 113750);
+// 총급여 5천만 90%: 산출 417.75만 × 90% = 375.975만 → 200만 한도, 근로공제 66만 × 217.75/417.75 = 344,021.5 → 1,703,478원
+var s5 = C.smeEmployee({ gross: 5e7, rate: 0.9, people: 1, insurance: 0 });
+eq('sme cap', s5.reduce, 2000000); eq('sme capped', s5.capped, true); eq('sme 5k before', s5.before, 3387500); eq('sme 5k after', s5.after, 1703478);
+// 감면 회사 급여가 절반(2,500만): 417.75만 × 0.5 × 0.9 = 1,879,875, 근로공제 66만 × 55% = 36.3만 → 1,804,625원
+eq('sme half', C.smeEmployee({ gross: 5e7, smePay: 2.5e7, rate: 0.9, people: 1, insurance: 0 }).after, 1804625);
+// 산출세액 직접 입력
+eq('sme tax input', C.smeEmployee({ gross: 3e7, rate: 0.9, tax: 1000000 }).reduce, 900000);
+// 나이: 근로계약일 현재 만 나이, 병역(최대 6년) 빼고 34세 이하
+eq('sme age 33', C.smeAge(D('1992-05-10'), D('2026-03-02'), 0).youth, true);
+eq('sme age 35', C.smeAge(D('1991-03-01'), D('2026-03-02'), 0).youth, false);
+eq('sme age mil', C.smeAge(D('1991-03-01'), D('2026-03-02'), 21).adjusted, 33);
+eq('sme age mil cap', C.smeAge(D('1984-01-01'), D('2026-03-02'), 120).adjusted, 36);
+eq('sme senior', C.smeAge(D('1966-03-01'), D('2026-03-02'), 0).senior, true);
+// 기간: 2022-03-15 취업 청년 → 2027-03-14가 5년 되는 날 → 2027년 3월까지, 2022년 10개월·2027년 3개월
+var sp = C.smePeriod(D('2022-03-15'), true);
+eq('sme end', C.fmtDate(sp.end).slice(0, 12), '2027년 3월 31일'); eq('sme m2022', sp.monthsIn(2022), 10); eq('sme m2027', sp.monthsIn(2027), 3); eq('sme m2028', sp.monthsIn(2028), 0);
+eq('sme end 3y', C.smePeriod(D('2024-04-02'), false).end.getMonth(), 3);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
