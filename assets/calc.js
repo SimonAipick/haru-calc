@@ -627,6 +627,65 @@
       maxRefund: (P.totalCap + isaExtra) * rate * (1 + P.local) };
   }
 
+  // ---------- 연금계좌(연금저축·IRP) 인출 세금 ----------
+  // 근거: 소득세법 [법률 제21221호] 제14조③8호나목·9호(분리과세연금소득, 사적연금 연 1,500만원), 제20조의3, 제21조①21호,
+  //   제47조의2(연금소득공제), 제64조의4(15% 분리과세 선택), 제129조①5의2(나이 5·4·3%, 종신계약 3%, 낮은 세율)·5의3(퇴직소득 70·60·50%)·6호나목(15%)
+  //   (제129조① 2025. 12. 23. 개정, 2026. 1. 1. 이후 지급분), 시행령 제40조의2③④⑤(55세·5년·연금수령한도 = 평가액 ÷ (11 − 연차) × 120%),
+  //   제40조의3①③(인출 순서: 과세제외 → 이연퇴직소득 → 세액공제분·운용수익, 한도 안 몫이 먼저), 제187조의2·3
+  const PENSION_OUT = { limitRate: 1.2, sepCap: 1500 * MAN, sepRate: 0.15, otherRate: 0.15, lifetimeRate: 0.03, local: 0.1 };
+  function pensionAgeRate(age) { return age >= 80 ? 0.03 : age >= 70 ? 0.04 : 0.05; }
+  function pensionIncomeDeduction(total) {
+    const t = Math.max(0, total);
+    const d = t <= 350 * MAN ? t : t <= 700 * MAN ? 350 * MAN + (t - 350 * MAN) * 0.4
+      : t <= 1400 * MAN ? 490 * MAN + (t - 700 * MAN) * 0.2 : 630 * MAN + (t - 1400 * MAN) * 0.1;
+    return Math.min(d, 900 * MAN);
+  }
+  function retireRatio(y) { return y > 20 ? 0.5 : y > 10 ? 0.6 : 0.7; }
+  // o: { age, lifetime(종신계약), exempt(세액공제 안 받은 납입액 잔액), retire(이연퇴직소득 잔액), taxed(세액공제 받은 납입액+운용수익 잔액),
+  //      withdraw(올해 인출액), year(연금수령연차, 11 이상·없으면 한도 없음), retireRate(이연퇴직소득세 ÷ 이연퇴직소득, 0~1), retireYear(퇴직소득 실제 수령연차),
+  //      qualified(55세·가입 5년 요건, 기본 age ≥ 55), otherPrivate(다른 계좌 사적연금 연금수령액), otherIncome(다른 종합소득금액), deductions(소득공제, 기본 150만원) }
+  function pensionWithdraw(o) {
+    const P = PENSION_OUT, v = (k) => Math.max(0, o[k] || 0);
+    const E = v('exempt'), R = v('retire'), T = v('taxed'), value = E + R + T;
+    const W = Math.min(v('withdraw'), value);
+    const qualified = o.qualified != null ? !!o.qualified : (o.age || 0) >= 55;
+    const yr = o.year || 0;
+    const limit = !qualified ? 0 : yr >= 1 && yr <= 10 ? value / (11 - yr) * P.limitRate : Infinity;
+    // 인출 순서대로 몫을 나누고, 앞에서부터 한도까지는 연금수령, 넘는 몫은 연금외수령
+    let pos = 0;
+    function take(amount) {
+      const a = Math.min(amount, Math.max(0, W - pos));
+      const inLimit = Math.max(0, Math.min(a, limit - pos));
+      pos += a;
+      return { total: a, pension: inLimit, other: a - inLimit };
+    }
+    const e = take(E), r = take(R), t = take(T);
+    const ageRate = pensionAgeRate(o.age || 0);
+    const rate = o.lifetime ? Math.min(ageRate, P.lifetimeRate) : ageRate;
+    const rr = Math.max(0, o.retireRate || 0), ratio = retireRatio(o.retireYear || 1);
+    const tax = {
+      retirePension: Math.floor(r.pension * rr * ratio),
+      retireOther: Math.floor(r.other * rr),
+      pension: Math.floor(t.pension * rate),
+      other: Math.floor(t.other * P.otherRate)
+    };
+    const withheld = tax.retirePension + tax.retireOther + tax.pension + tax.other;
+    const withheldLocal = withheld + Math.floor(withheld * P.local);
+    // 사적연금 1,500만원 판정 (퇴직소득 재원 연금수령분 제외)
+    const privateTotal = t.pension + v('otherPrivate');
+    const separate = privateTotal <= P.sepCap;
+    const sepTax = Math.floor(privateTotal * P.sepRate);
+    const ded = o.deductions != null ? Math.max(0, o.deductions) : 150 * MAN;
+    const pd = pensionIncomeDeduction(privateTotal);
+    const baseWithout = Math.max(0, v('otherIncome') - ded);
+    const baseWith = Math.max(0, v('otherIncome') + privateTotal - pd - ded);
+    const globalTax = Math.floor(incomeTax(baseWith) - incomeTax(baseWithout));
+    const room = Math.max(0, P.sepCap - privateTotal);
+    return { value, withdraw: W, qualified, limit, exempt: e, retire: r, taxed: t, ageRate, rate, retireRatio: ratio,
+      tax, withheld, withheldLocal, net: W - withheldLocal, privateTotal, separate, sepTax, sepTaxLocal: Math.floor(sepTax * (1 + P.local)),
+      pensionDeduction: pd, globalTax, globalTaxLocal: Math.floor(globalTax * (1 + P.local)), better: globalTax <= sepTax ? 'global' : 'separate', room };
+  }
+
   // ---------- 중도상환수수료 ----------
   // 근거: 금융소비자보호법 제20조 제1항 제4호 나목(시행 2026. 1. 2.): 대출계약 성립일부터 3년 이내 상환할 때만 부과 가능.
   // 산식(여신거래약정서 일반형): 중도상환금액 × 수수료율 × 잔여일수 / 부과기간(대출기간, 3년 넘으면 3년)
@@ -1522,7 +1581,7 @@
     earnedIncomeDeduction, incomeTax, earnedTaxCredit, childTaxCredit, cardDeduction, cardPlan, deductionSaving, medicalCredit, MEDICAL, medicalDetail, medicalCouple, EDU, eduPerson, eduCredit, yearEndTax, childCreditAge, dependentInfo, coupleDependents, yearInsurance, SME, smeAge, smePeriod, smeEmployee,
     CAR_TAX, carCcRate, carAge, carTax,
     homelessStart, homelessPoints, dependentPoints, accountPoints, spouseAccountPoints, housingScore,
-    PENSION, pensionCredit, prepaymentFee, loanStampTax, refinance,
+    PENSION, pensionCredit, PENSION_OUT, pensionAgeRate, pensionIncomeDeduction, pensionWithdraw, prepaymentFee, loanStampTax, refinance,
     serviceYears, serviceDeduction, convertedPayDeduction, retirementTax,
     SOCIAL, socialInsurance,
     YOUTH_LEAP, youthLeapContribution, youthLeap,

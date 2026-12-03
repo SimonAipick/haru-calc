@@ -739,6 +739,36 @@ var sp = C.smePeriod(D('2022-03-15'), true);
 eq('sme end', C.fmtDate(sp.end).slice(0, 12), '2027년 3월 31일'); eq('sme m2022', sp.monthsIn(2022), 10); eq('sme m2027', sp.monthsIn(2027), 3); eq('sme m2028', sp.monthsIn(2028), 0);
 eq('sme end 3y', C.smePeriod(D('2024-04-02'), false).end.getMonth(), 3);
 
+// 연금계좌 인출 세금 (소득세법 제129조①5의2·5의3·6호나목, 시행령 제40조의2③ 연금수령한도, 제40조의3 인출 순서)
+// 63세, 세액공제분+수익 1억, 연금수령 1년차 → 한도 1억 ÷ 10 × 120% = 1,200만. 1,000만 인출 → 5% 50만 + 지방세 5만
+var pw = function (x) { return C.pensionWithdraw(x); };
+var w1 = pw({ age: 63, taxed: 1e8, year: 1, withdraw: 1e7 });
+eq('pw limit', w1.limit, 12e6); eq('pw tax', w1.tax.pension, 5e5); eq('pw local', w1.withheldLocal, 55e4); eq('pw separate', w1.separate, true); eq('pw room', w1.room, 5e6);
+// 1,500만 인출 → 1,200만은 5%(60만), 넘는 300만은 연금외수령 15%(45만) → 105만 + 10.5만
+var w2 = pw({ age: 63, taxed: 1e8, year: 1, withdraw: 15e6 });
+eq('pw over pension', w2.taxed.pension, 12e6); eq('pw over other', w2.tax.other, 45e4); eq('pw over total', w2.withheldLocal, 1155000);
+// 과세제외 1,000만이 먼저 인출돼 한도를 먼저 씀: 1,000만(0원) + 200만 × 5% + 300만 × 15% = 55만
+eq('pw exempt first', pw({ age: 63, exempt: 1e7, taxed: 9e7, year: 1, withdraw: 15e6 }).withheld, 55e4);
+// 72세, 11년차(한도 없음), 과세제외 2,000만 + 세액공제분 1,000만 → 1,000만 × 4% = 40만 + 4만
+eq('pw 72', pw({ age: 72, exempt: 2e7, taxed: 8e7, year: 11, withdraw: 3e7 }).withheldLocal, 44e4);
+eq('pw 80', C.pensionAgeRate(80), 0.03); eq('pw 79', C.pensionAgeRate(79), 0.04); eq('pw 69', C.pensionAgeRate(69), 0.05);
+eq('pw lifetime', pw({ age: 65, lifetime: true, taxed: 1e8, year: 11, withdraw: 1e7 }).tax.pension, 3e5);
+// 이연퇴직소득 3억, 퇴직소득세율 6%, 실제 수령 11년차 → 60%: 2,000만 × 3.6% = 72만, 지방세 포함 79.2만 / 3년차 70% → 84만
+eq('pw retire 60', pw({ age: 60, retire: 3e8, retireRate: 0.06, retireYear: 11, year: 11, withdraw: 2e7 }).withheldLocal, 792000);
+eq('pw retire 70', pw({ age: 60, retire: 3e8, retireRate: 0.06, retireYear: 3, year: 11, withdraw: 2e7 }).tax.retirePension, 84e4);
+eq('pw retire 50', C.pensionWithdraw({ age: 60, retire: 3e8, retireRate: 0.06, retireYear: 21, year: 11, withdraw: 2e7 }).tax.retirePension, 6e5);
+eq('pw retire not private', pw({ age: 60, retire: 3e8, retireRate: 0.06, retireYear: 11, year: 11, withdraw: 2e7 }).privateTotal, 0);
+// 55세 전 인출은 전부 연금외수령 15%
+eq('pw under55', pw({ age: 54, taxed: 1e8, year: 1, withdraw: 1e7 }).tax.other, 15e5);
+// 연금소득공제: 2,000만 → 630 + 60 = 690만, 1억 → 900만 한도
+eq('pw pd', C.pensionIncomeDeduction(2e7), 69e5); eq('pw pd cap', C.pensionIncomeDeduction(1e8), 9e6); eq('pw pd 500', C.pensionIncomeDeduction(5e6), 41e5);
+// 66세 2,000만, 다른 소득 없음: 과표 2,000 − 690 − 150 = 1,160만 × 6% = 69.6만 < 15% 300만 → 종합과세 유리
+var w6 = pw({ age: 66, taxed: 1e8, year: 11, withdraw: 2e7 });
+eq('pw global', w6.globalTax, 696000); eq('pw sep', w6.sepTax, 3e6); eq('pw better g', w6.better, 'global'); eq('pw not sep', w6.separate, false);
+// 다른 종합소득금액 5,150만: 과표 5,000만(624만) → 6,310만(938.4만), 늘어난 314.4만 > 300만 → 15% 분리과세 유리
+var w7 = pw({ age: 66, taxed: 1e8, year: 11, withdraw: 2e7, otherIncome: 515e5 });
+eq('pw global2', w7.globalTax, 3144000); eq('pw better s', w7.better, 'separate');
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
