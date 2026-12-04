@@ -769,6 +769,49 @@ eq('pw global', w6.globalTax, 696000); eq('pw sep', w6.sepTax, 3e6); eq('pw bett
 var w7 = pw({ age: 66, taxed: 1e8, year: 11, withdraw: 2e7, otherIncome: 515e5 });
 eq('pw global2', w7.globalTax, 3144000); eq('pw better s', w7.better, 'separate');
 
+// 부양가족 소득 요건 (소득세법 제50조①, 제14조③, 국세상담센터 Q&A 사례)
+var di = function (x) { return C.dependentIncome(x); };
+// 근로소득만 총급여 500만 → 소득금액 150만이어도 공제 가능, 501만이면 소득금액 150.6만 → 불가
+eq('dep wage500', di({ wage: 5e6 }).ok, true); eq('dep wage500 amt', di({ wage: 5e6 }).total, 15e5);
+eq('dep wage501', di({ wage: 501e4 }).ok, false); eq('dep wage room', di({ wage: 3e6 }).room, 2e6);
+// Q&A: 1월 퇴사, 급여 50만 + 퇴직금 50만 → 15만 + 50만 = 65만 → 가능 / 급여 200만 + 퇴직금 200만 → 260만 → 불가
+eq('dep retire ok', di({ wage: 5e5, retire: 5e5 }).total, 65e4); eq('dep retire ok2', di({ wage: 5e5, retire: 5e5 }).ok, true);
+eq('dep retire no', di({ wage: 2e6, retire: 2e6 }).ok, false); eq('dep retire no amt', di({ wage: 2e6, retire: 2e6 }).total, 26e5);
+// Q&A: 공적연금 5,166,667원 → 연금소득공제 4,166,667원 → 100만원 → 가능 / 800만 → 290만 → 불가
+eq('dep pension 516', di({ publicPension: 5166667 }).ok, true); eq('dep pension 516 amt', di({ publicPension: 5166667 }).total, 1e6, 1);
+eq('dep pension 800', di({ publicPension: 8e6 }).total, 29e5); eq('dep pension 800 no', di({ publicPension: 8e6 }).ok, false);
+// Q&A: 사적연금 700만 종합과세 → 210만 불가, 분리과세 → 가능 / 1,700만 종합 → 1,040만, 15% 분리과세 → 가능
+eq('dep private comb', di({ privatePension: 7e6, privateCombine: true }).total, 21e5);
+eq('dep private sep', di({ privatePension: 7e6 }).ok, true); eq('dep private 1700', di({ privatePension: 17e6, privateCombine: true }).total, 104e5);
+// Q&A: 연구용역비 500만(경비 60%) → 기타소득금액 200만, 분리과세면 가능·종합과세면 불가 / 2천만 → 800만 무조건 종합 / 200만 → 80만
+eq('dep other sep', di({ otherPay: 5e6, otherCostRate: 0.6 }).ok, true);
+eq('dep other comb', di({ otherPay: 5e6, otherCostRate: 0.6, otherCombine: true }).total, 2e6);
+eq('dep other 2000', di({ otherPay: 2e7, otherCostRate: 0.6 }).total, 8e6); eq('dep other 200', di({ otherPay: 2e6, otherCostRate: 0.6, otherCombine: true }).ok, true);
+// Q&A: 이자 1,900만 → 분리과세라 가능, 2,100만 → 전액 종합 → 불가
+eq('dep fin 1900', di({ fin: 19e6 }).ok, true); eq('dep fin 2100', di({ fin: 21e6 }).total, 21e6);
+// Q&A: 총급여 400만 + 다른 소득 → 근로소득금액 120만으로 합산 → 불가 (근로소득만이면 가능)
+eq('dep wage+biz', di({ wage: 4e6, business: 1e5 }).total, 13e5); eq('dep wage+biz no', di({ wage: 4e6, business: 1e5 }).ok, false);
+eq('dep wage only 400', di({ wage: 4e6 }).ok, true);
+// 나이·관계 (2026년 귀속): 자녀 2006년생까지, 부모 1966년생부터, 장애인은 나이 무관, 70세 이상 경로우대
+var dc = function (x) { return C.dependentCheck(x); };
+eq('dep child 2006', dc({ rel: 'child', year: 2006 }).basic, true); eq('dep child 2005', dc({ rel: 'child', year: 2005 }).basic, false);
+eq('dep child dis', dc({ rel: 'child', year: 2000, disabled: true }).amount, 35e5);
+eq('dep parent 1966', dc({ rel: 'parent', year: 1966 }).basic, true); eq('dep parent 1967', dc({ rel: 'parent', year: 1967 }).basic, false);
+eq('dep parent 1956', dc({ rel: 'parent', year: 1956 }).amount, 25e5); eq('dep spouse', dc({ rel: 'spouse', year: 1990 }).basic, true);
+eq('dep sibling apart', dc({ rel: 'sibling', year: 2010, together: false }).medical, false);
+// 소득 초과 부모: 기본공제·카드 불가, 의료비 가능, 교육비 불가(장애인 특수교육만) / 소득 있는 대학생 자녀: 교육비 가능(2026년 지급분), 보험료 불가
+var dpx = dc({ rel: 'parent', year: 1950, incomeOk: false });
+eq('dep parent inc basic', dpx.basic, false); eq('dep parent inc med', dpx.medical, true); eq('dep parent inc card', dpx.card, false); eq('dep parent inc edu', dpx.education, false);
+var dcx = dc({ rel: 'child', year: 2004, incomeOk: false });
+eq('dep child inc edu', dcx.education, true); eq('dep child inc ins', dcx.insurance, false);
+// 자녀세액공제: 2026년은 2016년생까지 / 2017년생 제외
+eq('dep child credit 2016', dc({ rel: 'child', year: 2016 }).childCredit, true); eq('dep child credit 2017', dc({ rel: 'child', year: 2017 }).childCredit, false);
+// 세금 효과: 총급여 5천만, 본인만 → 결정세액 338.75만(표준세액공제). 76세 부모 추가 → 과표 250만 줄어 15% → 37.5만 + 지방세 = 412,500원
+eq('dep saving parent', C.dependentSaving(5e7, dc({ rel: 'parent', year: 1950 })), 412500);
+// 11세 자녀 → 150만 × 15% = 22.5만 + 자녀세액공제 25만 = 47.5만 + 지방세 = 522,500원
+eq('dep saving child', C.dependentSaving(5e7, dc({ rel: 'child', year: 2015 })), 522500);
+eq('dep saving none', C.dependentSaving(5e7, dc({ rel: 'child', year: 2004 })), 0);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }

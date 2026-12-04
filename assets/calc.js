@@ -400,6 +400,64 @@
     for (let m = 1; m < (1 << n) - 1; m++) { const r = run(m); if (r.total < best.total) best = r; }
     return { allMe, allSp, best, who: deps.map((d, i) => (best.mask >> i & 1 ? 'me' : 'sp')), info: deps.map((d) => dependentInfo(d, ty)) };
   }
+  // 부양가족 기본공제 소득·나이 요건 판단 (2026-12-04 law.go.kr 본문 + 국세상담센터 자주묻는Q&A 확인)
+  // 소득세법 제50조①(소득금액 합계액 100만원 이하, 총급여 500만원 이하 근로소득만 있으면 포함, 직계존속 60세 이상·직계비속 20세 이하·형제자매 20세 이하 또는 60세 이상,
+  //   장애인은 나이 제한 없음), 제51조①(70세 100만·장애인 200만), 제53조①~⑤(생계, 별거 부모, 나이는 과세기간 중 해당되는 날이 있으면),
+  //   제14조③(분리과세: 일용근로, 금융소득 2천만원 이하, 주택임대 2천만원 이하 선택, 기타소득금액 300만원 이하 선택, 사적연금 1,500만원 이하 선택),
+  //   제47조의2(연금소득공제), 제59조의4①~④(보험료는 나이·소득 요건 모두, 의료비는 나이·소득 무관, 교육비는 2026년 지급분부터 나이·소득 무관·직계존속 제외, 기부금은 나이 무관)
+  //   조특법 제126조의2③(카드: 소득금액 100만원 이하 배우자·직계존비속, 형제자매 제외)
+  // 국세상담센터 Q&A: 소득금액 = 종합 + 퇴직 + 양도소득금액, 비과세·분리과세 제외, 퇴직금은 전액이 소득금액, 양도소득금액은 기본공제 250만원 빼기 전,
+  //   사적연금 1,500만원 초과라도 15% 분리과세를 고르면 제외(법규과-384, 2025. 2. 26.), 근로 외 소득이 있으면 근로소득금액(총급여 − 근로소득공제)으로 합산
+  const DEP = { limit: 100 * MAN, wageOnly: 500 * MAN, finSep: 2000 * MAN, otherSep: 300 * MAN, privateSep: 1500 * MAN };
+  // o: { wage(총급여, 일용직 제외), business(사업소득금액), fin(이자·배당 합계), otherPay(기타소득 받은 돈), otherCostRate(필요경비율 0~1),
+  //      otherCombine(300만원 이하인데 종합과세로 신고), publicPension(과세 대상 공적연금), privatePension(사적연금 연금수령액), privateCombine(종합과세로 신고),
+  //      retire(퇴직금 총액, 비과세 제외), transfer(양도소득금액) }
+  function dependentIncome(o) {
+    const n = (k) => Math.max(0, o[k] || 0);
+    const wage = n('wage'), wageAmt = Math.max(0, wage - Math.round(earnedIncomeDeduction(wage)));
+    const fin = n('fin') > DEP.finSep ? n('fin') : 0;
+    const otherAmt = Math.round(n('otherPay') * (1 - Math.min(1, Math.max(0, o.otherCostRate || 0))));
+    const other = otherAmt > DEP.otherSep || o.otherCombine ? otherAmt : 0;
+    const pensionTotal = n('publicPension') + (o.privateCombine ? n('privatePension') : 0);
+    const pension = Math.max(0, pensionTotal - Math.round(pensionIncomeDeduction(pensionTotal)));
+    const parts = { wage: wageAmt, business: n('business'), fin, other, pension, retire: n('retire'), transfer: n('transfer') };
+    const total = Object.values(parts).reduce((a, b) => a + b, 0);
+    const nonWage = total - wageAmt, wageOnly = wage > 0 && nonWage === 0;
+    const ok = total <= DEP.limit || (wageOnly && wage <= DEP.wageOnly);
+    // 남은 여유: 근로소득만 있으면 총급여 기준, 아니면 소득금액 기준
+    const room = wageOnly || total === 0 ? (total === 0 && wage === 0 ? DEP.wageOnly : DEP.wageOnly - wage) : DEP.limit - total;
+    return { parts, total, wage, wageOnly, ok, room, otherAmt, pensionTotal, separated: { fin: n('fin') > 0 && !fin, other: otherAmt > 0 && !other,
+      private: n('privatePension') > 0 && !o.privateCombine } };
+  }
+  // 관계·나이·생계 요건과 공제 항목. rel: 'spouse'|'child'|'parent'|'sibling', year(출생연도), disabled, together(형제자매가 함께 사는지), incomeOk
+  function dependentCheck(o) {
+    const y = o.taxYear || 2026, age = y - o.year, rel = o.rel, dis = !!o.disabled, incomeOk = o.incomeOk !== false;
+    const ageNeed = rel === 'spouse' ? true : rel === 'child' ? age <= 20 : rel === 'parent' ? age >= 60 : age <= 20 || age >= 60;
+    const ageOk = dis || ageNeed;
+    const liveOk = rel !== 'sibling' || o.together !== false;
+    const relOk = liveOk; // 관계·생계를 갖추면 의료비 공제 대상
+    const basic = relOk && ageOk && incomeOk;
+    return {
+      age, ageOk, ageNeed, liveOk, incomeOk, basic,
+      elderly: basic && age >= 70, disabled: basic && dis,
+      childCredit: basic && rel === 'child' && childCreditAge(o.year, y),
+      insurance: basic,
+      medical: relOk,
+      education: relOk && (rel !== 'parent' || dis), educationSpecialOnly: relOk && rel === 'parent' && dis,
+      card: relOk && incomeOk && rel !== 'sibling',
+      donation: relOk && incomeOk,
+      amount: basic ? 150 * MAN + (age >= 70 ? 100 * MAN : 0) + (dis ? 200 * MAN : 0) : 0
+    };
+  }
+  // 내 총급여로 이 가족을 올릴 때 줄어드는 세금(지방소득세 포함) 어림: 다른 공제 없이 본인 + 기존 기본공제 인원 기준
+  function dependentSaving(gross, chk, base) {
+    if (!gross || !chk.basic) return 0;
+    const b = Object.assign({ gross, people: 1, elderly: 0, disabled: 0, kids8: 0 }, base || {});
+    const w = Object.assign({}, b, { people: b.people + 1, elderly: b.elderly + (chk.elderly ? 1 : 0), disabled: b.disabled + (chk.disabled ? 1 : 0),
+      kids8: b.kids8 + (chk.childCredit ? 1 : 0) });
+    const r0 = yearEndTax(b), r1 = yearEndTax(w);
+    return (r0.decided + r0.local) - (r1.decided + r1.local);
+  }
   // 중소기업 취업자 소득세 감면 (2026-12-02 law.go.kr 본문 확인)
   // 조특법 제30조①(법률 제21467호 판): 2026-12-31까지 취업, 취업일부터 3년(청년 5년)이 되는 날이 속하는 달까지, 70%(청년 90%), 과세기간별 200만원 한도
   // 시행령 제27조①(청년 15~34세, 병역 6년까지 빼고 계산)②(임원·최대주주와 가족·일용근로자 등 제외)③(업종)⑧(감면세액 = 산출세액 × 근로/종합 × 감면급여/총급여 × 감면율)
@@ -1578,7 +1636,7 @@
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, loan, savings, age, bmi,
     UNEMPLOYMENT: UI_RULES, unemployment, parentalLeave, brokerage, BASE_RATE, legalConversionRate, SERVICE, discharge,
-    earnedIncomeDeduction, incomeTax, earnedTaxCredit, childTaxCredit, cardDeduction, cardPlan, deductionSaving, medicalCredit, MEDICAL, medicalDetail, medicalCouple, EDU, eduPerson, eduCredit, yearEndTax, childCreditAge, dependentInfo, coupleDependents, yearInsurance, SME, smeAge, smePeriod, smeEmployee,
+    earnedIncomeDeduction, incomeTax, earnedTaxCredit, childTaxCredit, cardDeduction, cardPlan, deductionSaving, medicalCredit, MEDICAL, medicalDetail, medicalCouple, EDU, eduPerson, eduCredit, yearEndTax, childCreditAge, dependentInfo, coupleDependents, DEP, dependentIncome, dependentCheck, dependentSaving, yearInsurance, SME, smeAge, smePeriod, smeEmployee,
     CAR_TAX, carCcRate, carAge, carTax,
     homelessStart, homelessPoints, dependentPoints, accountPoints, spouseAccountPoints, housingScore,
     PENSION, pensionCredit, PENSION_OUT, pensionAgeRate, pensionIncomeDeduction, pensionWithdraw, prepaymentFee, loanStampTax, refinance,
