@@ -89,7 +89,7 @@
     const P = inc.parts, labels = [['wage', '근로소득금액'], ['retire', '퇴직소득금액'], ['pension', '연금소득금액'], ['business', '사업소득금액'],
       ['fin', '이자·배당 (종합과세분)'], ['other', '기타소득금액 (종합과세분)'], ['transfer', '양도소득금액']];
     labels.forEach(function (l) { if (P[l[0]] > 0) rows.push([l[1], Calc.won(P[l[0]])]); });
-    rows.push(['연간 소득금액 합계', '<strong>' + Calc.won(inc.total) + '</strong>' + (inc.wageOnly ? ' (근로소득만 있어 총급여 ' + Calc.won(inc.wage) + '로 판단)' : '')]);
+    rows.push(['연간 소득금액 합계', '<strong>' + Calc.won(inc.total) + '</strong>' + (inc.wageOnly ? ' (근로소득만 있어 총급여 기준으로 판단)' : '')]);
     rows.push(['소득 요건', inc.ok ? '충족' : '넘음']);
     if (inc.ok) rows.push(['남은 여유', inc.wageOnly || inc.total === 0
       ? (inc.total === 0 && !inc.wage ? '근로소득만이면 총급여 500만원, 다른 소득은 소득금액 100만원까지' : '총급여로 ' + Calc.won(inc.room) + ' 더 (다른 소득이 생기면 근로소득금액으로 합산)')
@@ -118,6 +118,7 @@
     if (!inc.ok) {
       if (P.retire > 1000000) notes.push('<strong>퇴직금은 전액이 소득금액</strong>이라 100만원을 넘게 받은 해에는 기본공제를 받을 수 없습니다. 다음 해부터 다시 따져 보세요.');
       if (P.transfer > 0) notes.push('양도소득은 세금이 0원(기본공제 250만원 이하)이어도 <strong>양도소득금액</strong>이 100만원을 넘으면 공제가 안 됩니다. 1세대 1주택 비과세처럼 아예 비과세인 양도는 넣지 않습니다.');
+      if (inc.wageOnly) notes.push('근로소득만 있으면 총급여 500만원까지 공제됩니다. 지금 총급여는 ' + Calc.won(inc.wage) + '이라 ' + Calc.won(inc.wage - 5000000) + ' 넘습니다. 일용직 일당과 식대 같은 비과세 급여는 총급여에 넣지 않으니 빼고 다시 확인해 보세요.');
       if (inc.wage > 0 && !inc.wageOnly) notes.push('근로소득 외에 다른 소득이 있으면 500만원 기준을 쓸 수 없고, 근로소득금액(총급여 − 근로소득공제)을 다른 소득과 더해 100만원으로 판단합니다. 총급여가 3,333,333원을 넘으면 근로소득금액만으로 100만원이 넘습니다.');
       if (P.pension > 0 && inc.pensionTotal > 0) notes.push('공적연금만 있다면 과세 대상 연금액이 1년에 5,166,667원 이하여야 합니다. 2001년 이전 납입분과 유족·장애연금은 과세 대상이 아니니, 국민연금공단(1355)이나 공무원연금공단에서 <strong>과세 대상 연금액</strong>을 확인해 다시 넣어 보세요.');
       notes.push('소득 요건이 안 되는 가족은 경로우대·장애인 추가공제, 그 가족 명의 카드, 보험료, 그 가족이 낸 기부금도 공제받을 수 없습니다. <strong>의료비</strong>는 그 가족을 위해 내가 낸 돈이면 공제됩니다.');
