@@ -224,6 +224,18 @@ eq('yl c6000', C.youthLeapContribution(700000, '6000', false), 21000);
 eq('yl c7500', C.youthLeapContribution(700000, '7500', false), 0);
 eq('yl c2400 old', C.youthLeapContribution(700000, '2400', true), 24000);
 eq('yl c300k', C.youthLeapContribution(300000, '2400', false), 18000);
+// 청년미래적금: 금융위 예시(금리 7%, 월 50만원, 36개월) 일반형 2,110만원·환산 13.2%, 우대형(12%) 환산 18.2%
+var yf = C.youthFuture({ monthly: 500000, type: 'general', ratePct: 7 });
+eq('yf principal', yf.principal, 18000000); eq('yf contrib', yf.contrib, 1080000);
+eq('yf interest', yf.interest, 1942500); eq('yf contrib int', yf.contribInterest, 78750);
+eq('yf total', yf.total, 21101250); eq('yf equiv', Math.round(yf.equivRatePct * 10) / 10, 13.2);
+var yfo = C.youthFuture({ monthly: 500000, type: 'preferredOld', ratePct: 7 });
+eq('yf pref12 total', yfo.total, 22260000); eq('yf pref12 equiv', Math.round(yfo.equivRatePct * 10) / 10, 18.2);
+eq('yf gen 8% equiv', Math.round(C.youthFuture({ monthly: 500000, type: 'general', ratePct: 8 }).equivRatePct * 10) / 10, 14.4);
+eq('yf pref15 monthly', C.youthFuture({ monthly: 500000, type: 'preferred', ratePct: 7 }).monthlyContrib, 75000);
+eq('yf regional monthly', C.youthFuture({ monthly: 500000, type: 'regional', ratePct: 7 }).monthlyContrib, 125000);
+eq('yf none contrib', C.youthFuture({ monthly: 300000, type: 'none', ratePct: 6 }).contrib, 0);
+eq('yf 30만 6% plainNet', C.youthFuture({ monthly: 300000, type: 'none', ratePct: 6 }).plainNet, 10800000 + 300000 * 0.005 * 666 * 0.846, 0.01);
 var yl = C.youthLeap({ monthly: 700000, bracket: '2400', ratePct: 4.5, oldMonths: 0 });
 eq('yl principal', yl.principal, 42000000); eq('yl contrib', yl.contrib, 1980000);
 eq('yl interest', yl.interest, 4803750); eq('yl cint', yl.contribInterest, 226462.5);

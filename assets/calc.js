@@ -830,6 +830,36 @@
     };
   }
 
+  // ---------- 청년미래적금 ----------
+  // 근거: 금융위원회 보도자료 2026-06-22(no010101/87158), 2026-09-30(po010101/87820: 3년 자유적립, 월 50만원, 기본 5% + 우대 2~3%,
+  // 일반형 6%·우대형 12%, 납입금과 기여금에 이자, 이자소득세 면제), 2026-12-03(no010101/88308: 2027 예산 12.2. 국회 확정,
+  // 일반형 소득요건 폐지, 우대형 12% → 15%(월 최대 7.5만원), 지방 중소기업 우대트랙 25%, 2026 가입자 소급 2027년 1분기, 88309)
+  const YOUTH_FUTURE = {
+    maxMonthly: 50 * MAN, term: 36, tax: 0.154, baseRatePct: 5,
+    rates: { general: 0.06, preferred: 0.15, preferredOld: 0.12, regional: 0.25, none: 0 },
+  };
+  // o: { monthly, type, ratePct(적용 금리), baseRatePct(기여금에 붙는 금리, 기본 5%), months(납입 개월, 기본 36) }
+  // 기여금은 납입한 다음 달에 쌓이고 기본금리로 단리 이자가 붙는다고 가정 (금융위 예시 '금리 7% 일반형 2,110만원'과 일치)
+  function youthFuture(o) {
+    const Y = YOUTH_FUTURE, n = Y.term;
+    if (o.monthly > Y.maxMonthly) throw new Error('월 납입 한도는 50만원입니다.');
+    const rate = Y.rates[o.type] != null ? Y.rates[o.type] : 0;
+    const r = (o.ratePct || 0) / 100 / 12, rb = (o.baseRatePct == null ? Y.baseRatePct : o.baseRatePct) / 100 / 12;
+    const monthlyContrib = Math.floor(o.monthly * rate);
+    const principal = o.monthly * n;
+    const contrib = monthlyContrib * n;
+    const interest = o.monthly * r * n * (n + 1) / 2;
+    const contribInterest = monthlyContrib * rb * n * (n - 1) / 2;
+    const total = principal + contrib + interest + contribInterest;
+    const taxSaved = (interest + contribInterest) * Y.tax;
+    const plainNet = principal + interest * (1 - Y.tax);
+    // 같은 만기 금액을 주는 과세(15.4%) 단리 적금의 연 금리 (금융위 '실질 가입효과'와 같은 방식)
+    const factor = o.monthly * n * (n + 1) / 2 / 12;
+    const equivRatePct = factor ? (total - principal) / (1 - Y.tax) / factor * 100 : 0;
+    return { rate, monthlyContrib, principal, contrib, interest, contribInterest, total, taxSaved, plainNet,
+      gain: total - plainNet, equivRatePct };
+  }
+
   // ---------- 퇴직소득세 ----------
   // 근거: 소득세법 제48조(퇴직소득공제)·제55조제2항(퇴직소득 산출세액)·제129조제1항제5호의3, 시행령 제105조(근속연수)
   // (law.go.kr 2026-11-07 확인: 법률 제21221호 시행 2026. 1. 1., 시행령 시행 2026. 10. 1.)
@@ -1643,6 +1673,7 @@
     serviceYears, serviceDeduction, convertedPayDeduction, retirementTax,
     SOCIAL, socialInsurance,
     YOUTH_LEAP, youthLeapContribution, youthLeap,
+    YOUTH_FUTURE, youthFuture,
     GPA, gpa, gpaConvert, gpaTarget,
     ELEC, electricBill, applianceKwh,
     JONGBU, PROP_TAX, progressiveTax, housePropertyTax, jongbu,
