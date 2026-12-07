@@ -59,6 +59,24 @@
   function weeklyHolidayHours(h) { return h >= 15 ? Math.min(h, 40) / 40 * 8 : 0; }
   function monthlyHours(h) { return Math.round((h + weeklyHolidayHours(h)) * 365 / 7 / 12); }
 
+  // 연도별 최저시급 (고용노동부 고시: 2026년 10,320원, 2027년 10,700원 — 2026-08-05 고시)
+  const MIN_WAGE = { 2026: 10320, 2027: 10700 };
+  // 그 해에 적용되는 최저시급. 아직 고시되지 않은 해는 마지막으로 알려진 값
+  function minWage(year) {
+    const ys = Object.keys(MIN_WAGE).map(Number).sort((a, b) => a - b);
+    let v = MIN_WAGE[ys[0]];
+    ys.forEach(y => { if (y <= year) v = MIN_WAGE[y]; });
+    return v;
+  }
+  // 시급이 올해·내년 최저시급에 못 미치는지 알려 주는 안내문 (today: Date)
+  function minWageNotes(hourly, today) {
+    const y = today.getFullYear(), cur = minWage(y), next = MIN_WAGE[y + 1];
+    const out = [];
+    if (hourly < cur) out.push(y + '년 최저시급(' + comma(cur) + '원)보다 낮습니다.');
+    else if (next && hourly < next) out.push(y + '년 기준으로는 괜찮지만, ' + (y + 1) + '년 1월 1일부터 적용되는 최저시급(' + comma(next) + '원)보다 낮습니다. 1월 근무분부터 올려야 합니다.');
+    return out;
+  }
+
   // 구직급여: 2026-01-01 이후 이직자 기준 (고용보험법 시행령 제68조, 고용노동부 FAQ)
   const UI_RULES = {
     dailyCap: 68100,          // 1일 상한 (기초일액 상한 113,500원 × 60%)
@@ -1664,7 +1682,7 @@
 
   global.Calc = {
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
-    severance, annualLeave, weeklyHolidayHours, monthlyHours, loan, savings, age, bmi,
+    severance, annualLeave, weeklyHolidayHours, monthlyHours, MIN_WAGE, minWage, minWageNotes, loan, savings, age, bmi,
     UNEMPLOYMENT: UI_RULES, unemployment, parentalLeave, brokerage, BASE_RATE, legalConversionRate, SERVICE, discharge,
     earnedIncomeDeduction, incomeTax, earnedTaxCredit, childTaxCredit, cardDeduction, cardPlan, deductionSaving, medicalCredit, MEDICAL, medicalDetail, medicalCouple, EDU, eduPerson, eduCredit, yearEndTax, childCreditAge, dependentInfo, coupleDependents, DEP, dependentIncome, dependentCheck, dependentSaving, yearInsurance, SME, smeAge, smePeriod, smeEmployee,
     CAR_TAX, carCcRate, carAge, carTax,

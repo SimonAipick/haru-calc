@@ -824,6 +824,17 @@ eq('dep saving parent', C.dependentSaving(5e7, dc({ rel: 'parent', year: 1950 })
 eq('dep saving child', C.dependentSaving(5e7, dc({ rel: 'child', year: 2015 })), 522500);
 eq('dep saving none', C.dependentSaving(5e7, dc({ rel: 'child', year: 2004 })), 0);
 
+// 연도별 최저시급 (2027년 10,700원 고시, 월 209시간 2,236,300원)
+eq('mw 2026', C.minWage(2026), 10320); eq('mw 2027', C.minWage(2027), 10700); eq('mw 2028 fallback', C.minWage(2028), 10700);
+eq('mw 2027 month', C.minWage(2027) * C.monthlyHours(40), 2236300);
+// 2027년 주 15·20·30시간: 주휴 3·4·6시간 → 32,100 / 42,800 / 64,200원, 월 78·104·156시간
+eq('mw27 15h hol', C.weeklyHolidayHours(15) * 10700, 32100); eq('mw27 20h month', C.monthlyHours(20) * 10700, 1112800);
+eq('mw27 30h month', C.monthlyHours(30) * 10700, 1669200);
+eq('mwn below 2026', C.minWageNotes(10000, D('2026-12-07')).length, 1);
+eq('mwn between', C.minWageNotes(10500, D('2026-12-07'))[0].indexOf('2027년 1월 1일부터') > 0, true);
+eq('mwn ok', C.minWageNotes(10700, D('2026-12-07')).length, 0);
+eq('mwn 2027 below', C.minWageNotes(10500, D('2027-01-02'))[0].indexOf('2027년 최저시급(10,700원)') === 0, true);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }

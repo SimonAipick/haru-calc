@@ -63,6 +63,7 @@
 <div id="out" class="result" aria-live="polite"></div>
 <script>
 (function () {
+  UI.$('wage').value = Calc.minWage(new Date().getFullYear());
   function sync() {
     const m = UI.val('mode') === 'month';
     UI.$('box-day').hidden = m;
@@ -81,7 +82,7 @@
     const small = UI.$('small').checked;
     const notes = [];
     if (UI.val('wageKind') === 'month') notes.push('월 통상임금 ' + Calc.won(raw) + ' ÷ 209시간 = 통상시급 <strong>' + Calc.won(Math.round(wage)) + '</strong>으로 계산했습니다. 주 40시간이 아니면 계약서의 월 기준시간으로 나눈 시급을 직접 넣으세요.');
-    if (wage < 10320) notes.push('통상시급이 2026년 최저시급(10,320원)보다 낮습니다. 2027년 1월부터는 10,700원입니다.');
+    Calc.minWageNotes(wage, new Date()).forEach(function (t) { notes.push('통상시급이 ' + t); });
     if (small) notes.push('상시 4명 이하 사업장은 근로기준법 제56조(가산수당)가 적용되지 않아 일한 시간만큼 시급으로 계산했습니다. 근로계약서나 취업규칙에 가산수당을 주기로 정했다면 그 약속대로 받습니다.');
 
     if (UI.val('mode') === 'day') {
