@@ -77,25 +77,30 @@
     return out;
   }
 
-  // 구직급여: 2026-01-01 이후 이직자 기준 (고용보험법 시행령 제68조, 고용노동부 FAQ)
+  // 구직급여 (고용보험법 제45조④·제46조, 시행령 제68조 — law.go.kr 2026-12-08 확인)
+  // 상한: 기초일액 상한 113,500원 × 60% = 68,100원 (2026-01-01 이후 이직자, 2027년분 개정 공포 전)
+  // 하한: 이직일 당시 최저시급 × 1일 소정근로시간 × 80%. 제46조②에 따라 하한이 상한보다 높아도 하한을 줌
   const UI_RULES = {
-    dailyCap: 68100,          // 1일 상한 (기초일액 상한 113,500원 × 60%)
-    minWage: 10320,           // 2026년 최저시급
+    dailyCap: 68100,
+    minWage: 10320,           // (예전 코드 호환용) 2026년 최저시급. 계산은 minWage(이직 연도)를 씀
     days: {                   // 소정급여일수 [1년 미만, 1~3년, 3~5년, 5~10년, 10년 이상]
       under50: [120, 150, 180, 210, 240],
       over50: [120, 180, 210, 240, 270],
     },
   };
-  // insured: 0~4 (가입기간 구간 인덱스), end: 이직일 다음 날(퇴사일)
+  // insured: 0~4 (가입기간 구간 인덱스), end: 퇴사일(이직일 다음 날). 이직일 = 마지막 근무일 = end − 1일
   function unemployment(o) {
     const days3m = daysBetween(addMonths(o.end, -3), o.end);
     const avgDaily = o.wage3m / days3m;
     const hours = Math.min(8, Math.max(1, o.dailyHours || 8));
-    const floor = UI_RULES.minWage * 0.8 * hours;
+    const leaveYear = addDays(o.end, -1).getFullYear();
+    const mw = minWage(leaveYear);
+    const floor = Math.floor(mw * 0.8 * hours);
     const raw = avgDaily * 0.6;
     const daily = Math.max(floor, Math.min(raw, UI_RULES.dailyCap));
     const payDays = UI_RULES.days[o.over50 ? 'over50' : 'under50'][o.insured];
     return { days3m, avgDaily, raw, floor, cap: UI_RULES.dailyCap, daily, payDays, total: daily * payDays,
+      leaveYear, minWage: mw, floorOverCap: floor > UI_RULES.dailyCap,
       capped: raw > UI_RULES.dailyCap, floored: raw < floor };
   }
 

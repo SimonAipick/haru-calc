@@ -59,6 +59,16 @@ eq('ue days3m', u.days3m, 92); eq('ue floor daily', u.daily, 66048); eq('ue days
 var u2 = C.unemployment({ end: D('2026-10-01'), wage3m: 15000000, over50: true, insured: 4, dailyHours: 8 });
 eq('ue cap daily', u2.daily, 68100); eq('ue cap total', u2.total, 18387000);
 eq('ue 4h floor', C.unemployment({ end: D('2026-10-01'), wage3m: 3000000, over50: false, insured: 0, dailyHours: 4 }).daily, 33024);
+// 실업급여 2027 이직자: 최저시급 10,700원 → 하한 68,480원(8시간)이 상한 68,100원보다 높아 하한 적용 (고용보험법 제46조②)
+var u3 = C.unemployment({ end: D('2027-02-01'), wage3m: 9000000, over50: false, insured: 1, dailyHours: 8 });
+eq('ue27 floor', u3.daily, 68480); eq('ue27 total', u3.total, 10272000); eq('ue27 over cap', u3.floorOverCap, true);
+var u4 = C.unemployment({ end: D('2027-02-01'), wage3m: 15000000, over50: true, insured: 4, dailyHours: 8 });
+eq('ue27 high wage still floor', u4.daily, 68480); eq('ue27 high total', u4.total, 18489600);
+// 퇴사일 2027-01-01 = 이직일 2026-12-31 → 2026년 최저시급
+var u5 = C.unemployment({ end: D('2027-01-01'), wage3m: 3000000, over50: false, insured: 0, dailyHours: 8 });
+eq('ue leave 12-31 uses 2026', u5.daily, 66048); eq('ue leave year', u5.leaveYear, 2026);
+eq('ue27 4h floor', C.unemployment({ end: D('2027-03-01'), wage3m: 3000000, over50: false, insured: 0, dailyHours: 4 }).daily, 34240);
+eq('ue27 6.5h floor', C.unemployment({ end: D('2027-03-01'), wage3m: 3000000, over50: false, insured: 0, dailyHours: 6.5 }).daily, 55640);
 // 육아휴직
 eq('pl 12m', C.parentalLeave(3000000, 12, false).total, 23100000);
 eq('pl floor', C.parentalLeave(800000, 7, false).total, 5500000);
