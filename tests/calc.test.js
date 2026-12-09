@@ -207,6 +207,13 @@ eq('si before july', C.socialInsurance({ pay: 2555555, at: D('2026-03-01') }).pe
 eq('si before july cap', C.socialInsurance({ pay: 7000000, at: D('2026-03-01') }).pension, 302575, 0);
 eq('si large employer', C.socialInsurance({ pay: 5000000, size: 'large' }).empEmployer, 87500, 0);
 eq('si accident', C.socialInsurance({ pay: 3000000, accidentPct: 1.47 }).accident, 44100, 0);
+// 2027년 1월~: 국민연금 10%(국민연금법 부칙 2025. 4. 2. 제4조①: 각각 1만분의 500), 장기요양 0.9994%(입법예고안)
+var s27 = C.socialInsurance({ pay: 3000000, at: D('2027-01-01') });
+eq('si27 pension', s27.pension, 150000, 0); eq('si27 health', s27.health, 107850, 0);
+eq('si27 ltc', s27.ltc, 14991, 0); eq('si27 employee', s27.employee, 299841, 0); eq('si27 pending', s27.ltcPending, true);
+eq('si26 dec pension', C.socialInsurance({ pay: 3000000, at: D('2026-12-31') }).pension, 142500, 0);
+eq('si27 cap pension', C.socialInsurance({ pay: 8000000, at: D('2027-03-01') }).pension, 329500, 0);
+eq('si27 odd base', C.socialInsurance({ pay: 2555555, at: D('2027-06-30') }).pension, 127750, 0);
 var s60 = C.socialInsurance({ pay: 3000000, noPension: true, lateHire: true });
 eq('si 60 pension', s60.pension, 0); eq('si late emp', s60.empEmployee, 0); eq('si late employer', s60.empEmployer, 7500, 0);
 

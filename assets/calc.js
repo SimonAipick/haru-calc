@@ -931,9 +931,12 @@
   //  고용보험: 보험료징수법 시행령 제12조 실업급여 1천분의 18(노사 반반), 고용안정·직업능력개발 1만분의 25/45/65/85(사업주만)
   //  산재보험: 사업주만 부담, 업종별 요율(2026년 평균 1.47%)
   const SOCIAL = {
-    pensionRate: 950, // 1만분의
+    // 국민연금 전체 요율(1만분의): 국민연금법 부칙(2025. 4. 2.) 제4조 — 사업장가입자 각각 2026년 1만분의 475, 2027년 1만분의 500 …
+    pensionRates: [{ from: '2026-01-01', rate: 950 }, { from: '2027-01-01', rate: 1000 }],
     pensionLimits: [{ from: '2025-07-01', min: 400000, max: 6370000 }, { from: '2026-07-01', min: 410000, max: 6590000 }],
-    healthRate: 719, ltcRate: 9448 / 100, // 1만분의 (장기요양 0.9448%)
+    healthRate: 719, // 국민건강보험법 시행령 제44조 1만분의 719 (2027년 동결: 2026-09-08 건정심, 시행령 개정 없음)
+    // 장기요양 소득 대비 요율(1만분의). 2027년 0.9994%는 시행령 제4조 개정안 입법예고(2026-12, 의견 마감 12-14) 값 → pending
+    ltcRates: [{ from: '2026-01-01', rate: 9448 / 100 }, { from: '2027-01-01', rate: 9994 / 100, pending: true }],
     healthMin: 20160, healthMax: 9183480,
     empRate: 180, empStability: { small: 25, priority: 45, mid: 65, large: 85 },
   };
@@ -946,16 +949,18 @@
     S.pensionLimits.forEach((l) => { if (at >= parseDate(l.from)) lim = l; });
     const zero = pay === 0;
     const pensionBase = zero || o.noPension ? 0 : Math.min(lim.max, Math.max(lim.min, Math.floor(pay / 1000) * 1000));
-    const pension = fl(pensionBase * S.pensionRate / 20000);
+    const pick = (list) => { let v = list[0]; list.forEach((x) => { if (at >= parseDate(x.from)) v = x; }); return v; };
+    const pensionRate = pick(S.pensionRates).rate, ltcR = pick(S.ltcRates);
+    const pension = fl(pensionBase * pensionRate / 20000);
     const healthTotal = zero ? 0 : Math.min(S.healthMax, Math.max(S.healthMin, fl(pay * S.healthRate / 10000)));
     const health = fl(healthTotal / 2);
-    const ltc = fl(health * S.ltcRate / S.healthRate);
+    const ltc = fl(health * ltcR.rate / S.healthRate);
     const empEmployee = zero || o.lateHire ? 0 : fl(pay * S.empRate / 20000);
     const empEmployer = zero ? 0 : empEmployee + fl(pay * S.empStability[o.size || 'small'] / 10000);
     const accident = fl(pay * (o.accidentPct || 0) / 100);
     const employee = pension + health + ltc + empEmployee;
     const employer = pension + health + ltc + empEmployer + accident;
-    return { pay, pensionBase, pensionLimit: lim, pension, healthTotal, health, ltc, empEmployee, empEmployer, accident,
+    return { pay, pensionRate, ltcRate: ltcR.rate, ltcPending: !!ltcR.pending, pensionBase, pensionLimit: lim, pension, healthTotal, health, ltc, empEmployee, empEmployer, accident,
       employee, employer, total: employee + employer, takeHome: pay - employee };
   }
 
