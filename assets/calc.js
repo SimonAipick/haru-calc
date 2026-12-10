@@ -1690,6 +1690,52 @@
       total, pay: total < DUTY.minCollect ? 0 : total, small: total > 0 && total < DUTY.minCollect });
   }
 
+  // ---------- 주택 양도소득세 (소득세법 제89조①3호·제95조②③·제103조·제104조①⑦·제105조, 시행령 제154조①⑥·제159조의4·제160조·제167조의10①12의2, 지방세법 제103조의3) ----------
+  const HOUSE_CGT = { highPrice: 1200000000, basic: 2500000, local: 0.1, graceUntil: '2026-05-09' };
+  // 보유·거주 기간별 장기보유특별공제율. table2(1세대1주택, 거주 2년 이상): 보유 3년부터 해마다 4%(최대 40%) + 거주 2년 8%, 3년부터 해마다 4%(최대 40%)
+  function houseLtcgRate(holdYears, residYears, table2) {
+    if (holdYears < 3) return { hold: 0, resid: 0, rate: 0 };
+    if (!table2) { const r = Math.min(0.3, 0.02 * holdYears); return { hold: r, resid: 0, rate: r }; }
+    const hold = Math.min(0.4, 0.04 * holdYears);
+    const resid = residYears >= 3 ? Math.min(0.4, 0.04 * residYears) : residYears >= 2 ? 0.08 : 0;
+    return { hold, resid, rate: hold + resid };
+  }
+  // 양도일이 속하는 달의 말일부터 2개월 (예정신고·납부 기한)
+  function houseCgtDeadline(sale) { return new Date(sale.getFullYear(), sale.getMonth() + 3, 0); }
+  // o: { sale, acq, cost(필요경비), acqDate, saleDate, residMonths, houses(1|2|3), adjAcq(취득 당시 조정대상지역), adjSale(양도 당시 조정대상지역), heavyExempt, share(지분 0~1) }
+  function houseCgt(o) {
+    const sale = Math.max(0, o.sale || 0), acq = Math.max(0, o.acq || 0), cost = Math.max(0, o.cost || 0);
+    const share = o.share > 0 && o.share <= 1 ? o.share : 1;
+    const held = fullMonths(o.acqDate, o.saleDate), holdYears = Math.floor(held / 12);
+    const residMonths = Math.max(0, Math.min(o.residMonths || 0, held)), residYears = Math.floor(residMonths / 12);
+    const houses = o.houses || 1, oneHouse = houses === 1;
+    const gain = sale - acq - cost;
+    const deadline = houseCgtDeadline(o.saleDate);
+    const base = { sale, gain, held, holdYears, residMonths, residYears, deadline, share };
+    const exemptOk = oneHouse && held >= 24 && (!o.adjAcq || residMonths >= 24);
+    const exemptWhy = !oneHouse ? 'houses' : held < 24 ? 'hold' : (o.adjAcq && residMonths < 24) ? 'resid' : '';
+    if (gain <= 0) return Object.assign(base, { exemptOk, exemptWhy, loss: true, tax: 0, local: 0, total: 0 });
+    if (exemptOk && sale <= HOUSE_CGT.highPrice) return Object.assign(base, { exemptOk, exempt: true, tax: 0, local: 0, total: 0 });
+    const ratio = exemptOk ? (sale - HOUSE_CGT.highPrice) / sale : 1;
+    const grace = held >= 24 && o.saleDate <= parseDate(HOUSE_CGT.graceUntil);
+    const heavy = !oneHouse && !!o.adjSale && !o.heavyExempt && !grace;
+    const surcharge = heavy ? (houses >= 3 ? 0.3 : 0.2) : 0;
+    const table2 = oneHouse && residMonths >= 24;
+    const lt = heavy ? { hold: 0, resid: 0, rate: 0 } : houseLtcgRate(holdYears, residYears, table2);
+    const taxableGain = Math.floor(gain * ratio * share);
+    const ltcg = Math.floor(taxableGain * lt.rate);
+    const income = taxableGain - ltcg;
+    const taxBase = Math.max(0, income - HOUSE_CGT.basic);
+    const basicTax = incomeTax(taxBase) + taxBase * surcharge;
+    const shortRate = held < 12 ? 0.7 : held < 24 ? 0.6 : 0;
+    const shortTax = taxBase * shortRate;
+    const tax = Math.floor(Math.max(basicTax, shortTax));
+    const local = Math.floor(tax * HOUSE_CGT.local);
+    return Object.assign(base, { exemptOk, exemptWhy, exempt: false, high: exemptOk, ratio, heavy, surcharge, grace: grace && !oneHouse && !!o.adjSale,
+      table2: !heavy && table2 && holdYears >= 3, lt, taxableGain, ltcg, income, taxBase, basicTax, shortRate, shortTax,
+      usedShort: shortTax > basicTax, tax, local, total: tax + local });
+  }
+
   global.Calc = {
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, MIN_WAGE, minWage, minWageNotes, loan, savings, age, bmi,
@@ -1716,6 +1762,7 @@
     ACQ, acqRate, acqTax,
     CARACQ, carAcqTax,
     DUTY, dutyTax,
+    HOUSE_CGT, houseLtcgRate, houseCgtDeadline, houseCgt,
     comma, won, korean,
   };
 

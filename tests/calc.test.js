@@ -852,6 +852,37 @@ eq('mwn between', C.minWageNotes(10500, D('2026-12-07'))[0].indexOf('2027년 1�
 eq('mwn ok', C.minWageNotes(10700, D('2026-12-07')).length, 0);
 eq('mwn 2027 below', C.minWageNotes(10500, D('2027-01-02'))[0].indexOf('2027년 최저시급(10,700원)') === 0, true);
 
+// 주택 양도소득세 (손으로 계산한 값)
+var hg = function (o) { return C.houseCgt(Object.assign({ cost: 0, residMonths: 0, houses: 1, share: 1 }, o)); };
+// 1) 1주택, 12억 이하, 5년 보유, 취득 당시 비조정 → 비과세
+var h1 = hg({ sale: 1e9, acq: 5e8, acqDate: D('2022-01-10'), saleDate: D('2027-01-10') });
+eq('hcgt exempt', h1.exempt, true); eq('hcgt exempt tax', h1.total, 0);
+// 2) 고가 1주택 20억/10억, 10년 보유·10년 거주: 과세 양도차익 10억×8/20=4억, 장특공 80% 3.2억, 과표 7,750만 → 624만+2,750만×24% = 1,284만
+var h2 = hg({ sale: 2e9, acq: 1e9, acqDate: D('2017-01-10'), saleDate: D('2027-01-10'), residMonths: 120 });
+eq('hcgt high ratio', h2.taxableGain, 4e8); eq('hcgt high ltcg', h2.ltcg, 3.2e8); eq('hcgt high base', h2.taxBase, 77500000);
+eq('hcgt high tax', h2.tax, 12840000, 0); eq('hcgt high local', h2.local, 1284000, 0); eq('hcgt high total', h2.total, 14124000, 0);
+eq('hcgt deadline', C.fmtDate(h2.deadline).indexOf('2027년 3월 31일') === 0, true);
+// 3) 공동명의 50%: 과세 차익 2억, 장특공 1.6억, 과표 3,750만 → 84만+2,350만×15% = 436만 5천원
+eq('hcgt share tax', hg({ sale: 2e9, acq: 1e9, acqDate: D('2017-01-10'), saleDate: D('2027-01-10'), residMonths: 120, share: 0.5 }).tax, 4365000, 0);
+// 4) 고가 1주택 15억/9억, 10년 보유·거주 없음(비조정 취득): 표1 20%, 과세 차익 1.2억, 과표 9,350만 → 1,536만+550만×35% = 1,728만 5천원
+var h4 = hg({ sale: 15e8, acq: 9e8, acqDate: D('2017-01-10'), saleDate: D('2027-01-10') });
+eq('hcgt t1 rate', h4.lt.rate, 0.2, 1e-9); eq('hcgt t1 tax', h4.tax, 17285000, 0);
+// 5) 보유 2년 6개월·거주 2년 6개월(표2 아님: 보유 3년 미만) / 보유 5년·거주 2년 6개월 → 20% + 8% = 28%
+eq('hcgt t2 28', C.houseLtcgRate(5, 2, true).rate, 0.28, 1e-9); eq('hcgt t2 cap', C.houseLtcgRate(12, 11, true).rate, 0.8, 1e-9); eq('hcgt t1 cap', C.houseLtcgRate(20, 0, false).rate, 0.3, 1e-9);
+// 6) 조정대상지역 2주택 중과(2027 양도), 8억/5억, 필요경비 1천만, 5년: 장특공 없음, 과표 2억 8,750만 → 3,706만+1억 3,750만×38% + 20% = 1억 4,681만
+var h6 = hg({ sale: 8e8, acq: 5e8, cost: 1e7, houses: 2, adjSale: true, acqDate: D('2022-03-02'), saleDate: D('2027-03-02') });
+eq('hcgt heavy', h6.heavy, true); eq('hcgt heavy tax', h6.tax, 146810000, 0);
+// 같은 집이 비조정: 표1 10%, 과표 2억 5,850만 → 3,706만+1억 850만×38% = 7,829만
+eq('hcgt 2house normal', hg({ sale: 8e8, acq: 5e8, cost: 1e7, houses: 2, acqDate: D('2022-03-02'), saleDate: D('2027-03-02') }).tax, 78290000, 0);
+// 2026-05-09까지 판 2년 이상 보유 주택은 중과 유예
+eq('hcgt grace', hg({ sale: 8e8, acq: 5e8, cost: 1e7, houses: 2, adjSale: true, acqDate: D('2021-03-02'), saleDate: D('2026-04-01') }).heavy, false);
+// 7) 1주택 18개월 보유(비과세 안 됨), 6억/5억: 과표 9,750만 × 60% = 5,850만 (기본세율 1,868만 5천원보다 큼)
+var h7 = hg({ sale: 6e8, acq: 5e8, acqDate: D('2025-07-01'), saleDate: D('2027-01-01') });
+eq('hcgt short exempt', h7.exemptOk, false); eq('hcgt short tax', h7.tax, 58500000, 0); eq('hcgt short used', h7.usedShort, true);
+// 8) 취득 당시 조정대상지역인데 거주 1년 → 비과세 안 됨(거주 요건), 손실이면 0
+eq('hcgt resid req', hg({ sale: 1e9, acq: 5e8, adjAcq: true, residMonths: 12, acqDate: D('2020-01-10'), saleDate: D('2027-01-10') }).exemptWhy, 'resid');
+eq('hcgt loss', hg({ sale: 4e8, acq: 5e8, acqDate: D('2020-01-10'), saleDate: D('2027-01-10'), houses: 2 }).total, 0);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
