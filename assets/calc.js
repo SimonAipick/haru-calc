@@ -1736,6 +1736,73 @@
       usedShort: shortTax > basicTax, tax, local, total: tax + local });
   }
 
+  // 건강보험 피부양자 소득·재산 요건 (2026-12-11 law.go.kr 원문 확인)
+  // 국민건강보험법 시행규칙(보건복지부령 제1202호, 시행 2026. 9. 28.) 제2조①(부양요건 + 소득·재산요건), 별표 1(부양요건, 10호 형제자매:
+  //   30세 미만·65세 이상·장애인·상이 국가유공자·보훈보상대상자), 별표 1의2(<개정 2025. 4. 23.>: 1호 가목 소득 합계 연 2천만원 이하, 나목 사업소득 없을 것
+  //   (사업자등록 없음(주택임대소득 있으면 제외)·장애인·상이자면 연 500만원 이하는 없는 것으로 봄), 라목 기혼이면 부부 모두,
+  //   2호 가목 재산세 과세표준 합 5.4억 이하 또는 5.4억 초과 9억 이하이면서 소득 1천만원 이하, 나목 형제자매 1.8억 이하)
+  //   제44조①(소득 산정: 이자·배당소득금액(소득세법 제14조③6호 금융소득 1천만원 이하면 합산 안 함), 사업소득금액, 근로소득은 총급여(제20조① 각 호 합계),
+  //   연금소득은 총연금액, 기타소득금액)
+  // 국민건강보험법 시행령(대통령령 제36867호, 시행 2026. 12. 1.) 제41조①(이자·배당·사업·근로·연금·기타 6가지, 비과세 제외, 공적연금은 소득세법 제20조의3② 미적용 = 전액)
+  //   ③(반영 시기: 1~10월은 전전년도, 연금은 전년도 / 11~12월은 전년도)
+  // 공단 정관 제43조의4②1(6월 1일 기준 재산세 자료를 그해 11월 ~ 다음 해 10월에 반영), 공단 웹진 2023-09(사적연금은 포함 안 됨)
+  // 지방세법 시행령 제109조①(토지·건축물 70%, 주택 60%, 2026년 1세대1주택 43/44/45%)
+  const HDEP = { income: 2000 * MAN, incomeMid: 1000 * MAN, bizSmall: 500 * MAN, fin: 1000 * MAN,
+    prop: 54000 * MAN, propHigh: 90000 * MAN, propSibling: 18000 * MAN, landFmv: 0.7 };
+  // 판단에 쓰는 자료 연도. d: 판단하는 날짜
+  function healthDepYears(d) {
+    const y = d.getFullYear(), m = d.getMonth() + 1, late = m >= 11;
+    return { income: late ? y - 1 : y - 2, pension: y - 1, property: late ? y : y - 1,
+      until: late ? new Date(y + 1, 9, 31) : new Date(y, 9, 31) };
+  }
+  // 한 사람의 소득 합계. o: { wage(총급여, 비과세 제외), publicPension(공적연금 연간 총액, 유족·장애연금 등 비과세 제외), fin(이자+배당),
+  //   business(사업소득금액), other(기타소득금액), bizReg(사업자등록), rental(주택임대소득 있음), disabled(장애인·상이자) }
+  function healthDepIncome(o) {
+    const n = (k) => Math.max(0, o[k] || 0);
+    const finIn = n('fin') > HDEP.fin ? n('fin') : 0;
+    const parts = { wage: n('wage'), pension: n('publicPension'), fin: finIn, business: n('business'), other: n('other') };
+    const total = Object.values(parts).reduce((a, b) => a + b, 0);
+    const biz = parts.business;
+    // 사업소득 허용: 0원이거나, (사업자등록 없고 주택임대소득 없음) 또는 장애인·상이자이면서 500만원 이하
+    const bizEase = (!o.bizReg && !o.rental) || !!o.disabled;
+    const bizOk = biz === 0 || (bizEase && biz <= HDEP.bizSmall);
+    const bizWhy = bizOk ? '' : !bizEase ? (o.rental && !o.bizReg ? 'rental' : 'reg') : 'over500';
+    return { parts, total, finSkipped: n('fin') > 0 && !finIn, bizOk, bizWhy, incomeOk: total <= HDEP.income, ok: bizOk && total <= HDEP.income };
+  }
+  // 재산세 과세표준 어림: 주택 공시가격(1세대1주택이면 2026년 특례 비율), 토지·건축물 시가표준액
+  function healthDepPropBase(o) {
+    const house = Math.max(0, o.house || 0), land = Math.max(0, o.land || 0);
+    const fmv = house ? (o.oneHouse ? PROP_TAX.oneFmv.find(([top]) => house <= top)[1] : PROP_TAX.fmv) : 0;
+    return { fmv, house: Math.floor(house * fmv), land: Math.floor(land * HDEP.landFmv), total: Math.floor(house * fmv) + Math.floor(land * HDEP.landFmv) };
+  }
+  // 전체 판단. o: { rel: 'spouse'|'parent'|'child'|'grand'|'inlaw'|'sibling', age(만 나이, 형제자매만), married(형제자매 미혼 여부 반대), disabled,
+  //   me: healthDepIncome 입력, spouse: 같은 형식 또는 null(기혼이면 배우자도 판단), propBase(재산세 과세표준 합) }
+  function healthDependent(o) {
+    const me = healthDepIncome(o.me || {});
+    const sp = o.spouse ? healthDepIncome(o.spouse) : null;
+    const prop = Math.max(0, o.propBase || 0), sibling = o.rel === 'sibling';
+    // 소득요건(부부 모두)
+    const incomeOk = me.ok && (!sp || sp.ok);
+    // 재산요건
+    let propOk, propTier;
+    if (sibling) { propOk = prop <= HDEP.propSibling; propTier = propOk ? 'sibling' : 'siblingOver'; }
+    else if (prop <= HDEP.prop) { propOk = true; propTier = 'low'; }
+    else if (prop <= HDEP.propHigh) { propOk = me.total <= HDEP.incomeMid; propTier = propOk ? 'mid' : 'midOver'; }
+    else { propOk = false; propTier = 'high'; }
+    // 형제자매 부양요건 중 나이·장애·미혼
+    let relOk = true, relWhy = '';
+    if (sibling) {
+      const a = o.age == null ? -1 : o.age;
+      if (!(o.disabled || a < 30 || a >= 65)) { relOk = false; relWhy = 'age'; }
+      else if (o.married) { relOk = false; relWhy = 'married'; }
+    }
+    const ok = incomeOk && propOk && relOk;
+    const roomIncome = HDEP.income - me.total;
+    const roomMid = prop > HDEP.prop && prop <= HDEP.propHigh && !sibling ? HDEP.incomeMid - me.total : null;
+    return { me, sp, prop, incomeOk, propOk, propTier, relOk, relWhy, ok, roomIncome, roomMid,
+      pensionMonthly: Math.floor(HDEP.income / 12) };
+  }
+
   global.Calc = {
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, MIN_WAGE, minWage, minWageNotes, loan, savings, age, bmi,
@@ -1763,6 +1830,7 @@
     CARACQ, carAcqTax,
     DUTY, dutyTax,
     HOUSE_CGT, houseLtcgRate, houseCgtDeadline, houseCgt,
+    HDEP, healthDepYears, healthDepIncome, healthDepPropBase, healthDependent,
     comma, won, korean,
   };
 

@@ -883,6 +883,45 @@ eq('hcgt short exempt', h7.exemptOk, false); eq('hcgt short tax', h7.tax, 585000
 eq('hcgt resid req', hg({ sale: 1e9, acq: 5e8, adjAcq: true, residMonths: 12, acqDate: D('2020-01-10'), saleDate: D('2027-01-10') }).exemptWhy, 'resid');
 eq('hcgt loss', hg({ sale: 4e8, acq: 5e8, acqDate: D('2020-01-10'), saleDate: D('2027-01-10'), houses: 2 }).total, 0);
 
+// 건강보험 피부양자 (시행규칙 별표 1의2, 제44조①, 시행령 제41조①③)
+var hd = C.healthDependent;
+// 1) 부모님: 국민연금 1,800만 + 이자 800만(1천만 이하라 제외), 재산 과표 3억 → 소득 1,800만, 가능
+var hd1 = hd({ rel: 'parent', me: { publicPension: 18e6, fin: 8e6 }, propBase: 3e8 });
+eq('hdep fin skip', hd1.me.total, 18e6); eq('hdep fin flag', hd1.me.finSkipped, true); eq('hdep ok', hd1.ok, true); eq('hdep room', hd1.roomIncome, 2e6);
+// 2) 연금 1,500만 + 이자 1,200만(1천만 넘어 전액) = 2,700만 → 소득요건 탈락
+var hd2 = hd({ rel: 'parent', me: { publicPension: 15e6, fin: 12e6 }, propBase: 1e8 });
+eq('hdep fin all', hd2.me.total, 27e6); eq('hdep income fail', hd2.incomeOk, false); eq('hdep fail', hd2.ok, false);
+// 경계: 정확히 2천만원은 가능, 1원 넘으면 불가
+eq('hdep edge ok', hd({ rel: 'parent', me: { wage: 2e7 }, propBase: 0 }).ok, true);
+eq('hdep edge over', hd({ rel: 'parent', me: { wage: 20000001 }, propBase: 0 }).ok, false);
+// 3) 과표 6억(5.4억 초과 9억 이하) + 연금 1,200만 → 1천만 초과라 재산요건 탈락 / 연금 900만이면 가능
+var hd3 = hd({ rel: 'parent', me: { publicPension: 12e6 }, propBase: 6e8 });
+eq('hdep mid over', hd3.propTier, 'midOver'); eq('hdep mid over ok', hd3.ok, false); eq('hdep mid room', hd3.roomMid, -2e6);
+eq('hdep mid ok', hd({ rel: 'parent', me: { publicPension: 9e6 }, propBase: 8e8 }).ok, true);
+eq('hdep high', hd({ rel: 'parent', me: {}, propBase: 9.5e8 }).propTier, 'high');
+eq('hdep 9eok edge', hd({ rel: 'parent', me: { publicPension: 1e7 }, propBase: 9e8 }).ok, true);
+// 4) 사업소득: 등록 없이 300만 가능, 사업자등록 있으면 1원이라도 불가, 주택임대는 등록 없어도 불가, 장애인은 등록 있어도 500만까지, 등록 없이 600만 불가
+eq('hdep biz noreg', C.healthDepIncome({ business: 3e6 }).ok, true);
+eq('hdep biz reg', C.healthDepIncome({ business: 1, bizReg: true }).bizWhy, 'reg');
+eq('hdep biz rental', C.healthDepIncome({ business: 2e6, rental: true }).bizWhy, 'rental');
+eq('hdep biz disabled', C.healthDepIncome({ business: 4e6, bizReg: true, disabled: true }).ok, true);
+eq('hdep biz over', C.healthDepIncome({ business: 6e6 }).bizWhy, 'over500');
+// 5) 형제자매: 40세 비장애 불가, 25세 미혼·과표 2억이면 재산 1.8억 초과로 불가, 1.5억이면 가능, 70세 기혼 불가
+eq('hdep sib age', hd({ rel: 'sibling', age: 40, me: {}, propBase: 0 }).relWhy, 'age');
+eq('hdep sib prop', hd({ rel: 'sibling', age: 25, me: {}, propBase: 2e8 }).propTier, 'siblingOver');
+eq('hdep sib ok', hd({ rel: 'sibling', age: 25, me: { wage: 1e7 }, propBase: 1.5e8 }).ok, true);
+eq('hdep sib married', hd({ rel: 'sibling', age: 70, married: true, me: {}, propBase: 0 }).relWhy, 'married');
+// 6) 기혼 부모: 본인 가능해도 배우자 공적연금 2,100만이면 둘 다 불가
+eq('hdep spouse', hd({ rel: 'parent', me: { publicPension: 6e6 }, spouse: { publicPension: 21e6 }, propBase: 2e8 }).incomeOk, false);
+// 7) 재산세 과표 어림: 1세대1주택 공시 5억 × 44% = 2.2억 + 토지 1억 × 70% = 7천만 → 2.9억, 다주택 공시 10억 × 60% = 6억
+eq('hdep base one', C.healthDepPropBase({ house: 5e8, oneHouse: true, land: 1e8 }).total, 2.9e8);
+eq('hdep base multi', C.healthDepPropBase({ house: 1e9 }).total, 6e8);
+// 8) 자료 연도: 2026-12-11 → 소득 2025·재산 2026 / 2027-03-01 → 소득 2025·연금 2026 / 2027-11-01 → 소득 2026·재산 2027
+var y1 = C.healthDepYears(D('2026-12-11')), y2 = C.healthDepYears(D('2027-03-01')), y3 = C.healthDepYears(D('2027-11-01'));
+eq('hdep y1', y1.income + '/' + y1.pension + '/' + y1.property, '2025/2025/2026');
+eq('hdep y2', y2.income + '/' + y2.pension + '/' + y2.property, '2025/2026/2026');
+eq('hdep y3', y3.income + '/' + y3.pension + '/' + y3.property, '2026/2026/2027');
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
