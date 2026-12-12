@@ -922,6 +922,34 @@ eq('hdep y1', y1.income + '/' + y1.pension + '/' + y1.property, '2025/2025/2026'
 eq('hdep y2', y2.income + '/' + y2.pension + '/' + y2.property, '2025/2026/2026');
 eq('hdep y3', y3.income + '/' + y3.pension + '/' + y3.property, '2026/2026/2027');
 
+// 금융소득종합과세 (소득세법 제14·17·56·62조, 시행령 제116조의2, 조특법 제104조의27)
+var W = 1e4, fin = C.financialIncomeTax;
+// 1) 이자 2,000만: 분리과세 끝 / 이자 3,000만, 다른 소득 없음: 일반 850만×6%+280만=331만 < 비교 420만 → 추가 0
+eq('fin under', fin({ interest: 2000 * W }).all.over, false); eq('fin under tax', fin({ interest: 2000 * W }).all.finTax, 280 * W);
+var f1 = fin({ interest: 3000 * W, deductions: 150 * W });
+eq('fin gen', f1.all.general, 331 * W); eq('fin cmp', f1.all.tax, 420 * W); eq('fin noextra', f1.all.extra, 0);
+// 2) 이자 5,000만 + 소득금액 6,000만 − 공제 1,000만: 과표 8,000만 1,344만+280만 = 1,624만, 다른 소득만 624만 → 추가 300만, 지방세 포함 330만
+var f2 = fin({ interest: 5000 * W, other: 6000 * W, deductions: 1000 * W });
+eq('fin int tax', f2.all.tax, 1624 * W); eq('fin int extra', f2.all.extra, 300 * W); eq('fin int local', f2.extraLocal, 330 * W);
+// 3) 같은 조건 국내 법인 배당: 2026 가산 300만 → 1,416만+280만−300만 = 1,396만, 추가 72만 / 2027 가산 330만 → 1,423.2만+280만−330만 = 1,373.2만, 추가 49.2만
+var f3 = fin({ divCorp: 5000 * W, other: 6000 * W, deductions: 1000 * W });
+eq('fin div gross', f3.all.gross, 300 * W); eq('fin div tax', f3.all.tax, 1396 * W); eq('fin div extra', f3.all.extra, 72 * W);
+eq('fin div 2027', fin({ year: 2027, divCorp: 5000 * W, other: 6000 * W, deductions: 1000 * W }).all.extra, 49.2 * W);
+// 4) 고배당 5,000만 + 소득금액 1.5억 − 1,000만: 종합 4,580만+280만−300만 = 4,560만(금융분 1,204만), 분리 280만+3,000만×20% = 880만 → 324만 유리
+var f4 = fin({ high: 5000 * W, other: 15000 * W, deductions: 1000 * W });
+eq('fin high all', f4.all.finTax, 1204 * W); eq('fin high sep', f4.sep.finTax, 880 * W); eq('fin high diff', f4.diff, 324 * W); eq('fin high better', f4.better, 'sep'); eq('fin high extra', f4.sep.extra, 180 * W);
+// 5) 이자 1,500만 + 고배당 1,500만, 소득금액 6,000만 − 1,000만: 종합 888만+280만−100만 = 1,068만(444만) / 분리하면 나머지 1,500만은 2천만 이하 → 420만
+var f5 = fin({ interest: 1500 * W, high: 1500 * W, other: 6000 * W, deductions: 1000 * W });
+eq('fin mix all', f5.all.finTax, 444 * W); eq('fin mix sep', f5.sep.finTax, 420 * W); eq('fin mix rest', f5.sep.rest.over, false);
+// 6) 다른 소득 없이 고배당 5,000만: 종합은 비교세액 700만, 분리는 880만 → 신청하지 않는 쪽이 180만 유리
+var f6 = fin({ high: 5000 * W, deductions: 150 * W });
+eq('fin low all', f6.all.finTax, 700 * W); eq('fin low better', f6.better, 'all'); eq('fin low diff', f6.diff, -180 * W); eq('fin low extra', f6.extraLocal, 0);
+// 7) 고배당 세율표 경계: 2천만 280만, 3억 5,880만, 50억 12억 3,380만, 60억 15억 3,380만
+eq('fin hd 1', C.highDividendTax(2000 * W), 280 * W); eq('fin hd 2', C.highDividendTax(3e8), 5880 * W); eq('fin hd 3', C.highDividendTax(5e9), 123380 * W); eq('fin hd 4', C.highDividendTax(6e9), 153380 * W);
+// 8) 합산 순서: 이자 1,000만 + 펀드 500만 + 법인 배당 1,000만 → 초과 500만이 모두 법인 배당 → 가산 50만 / 이자만, 다른 소득 없음: 8,120만까지 추가 세금 0
+eq('fin order', fin({ interest: 1000 * W, divOther: 500 * W, divCorp: 1000 * W }).all.gross, 50 * W);
+eq('fin edge 0', fin({ interest: 8120 * W, deductions: 150 * W }).all.extra, 0); eq('fin edge 1', fin({ interest: 8220 * W, deductions: 150 * W }).all.extra, 10 * W);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }

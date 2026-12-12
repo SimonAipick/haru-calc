@@ -1803,6 +1803,46 @@
       pensionMonthly: Math.floor(HDEP.income / 12) };
   }
 
+  // ---------- 금융소득종합과세 + 고배당기업 배당 분리과세 (2026-12-12 law.go.kr 원문 확인) ----------
+  // 소득세법 제14조③5·6호(2천만원 이하 분리과세, 조특법 분리과세 소득은 2천만원 판정에서 제외)·④(가산액은 판정에서 제외), 제15조2호(산출세액 − 배당세액공제와 제62조2호 중 큰 금액),
+  //   제17조③(배당가산율 10%, 2027. 1. 1. 이후 지급분 11%: 법률 제21221호 제17조제3항·부칙 제1조·제14조), 제56조, 제62조, 제129조①(14%), 시행령 제116조의2(이자 → 그 밖의 배당 → 고배당 → 가산 대상 배당 순으로 합산)
+  // 조특법 제104조의27(고배당기업 배당: 14/20/25/30%, 2028. 12. 31.이 속하는 사업연도까지, 신고 때 합산배제 신청)
+  const FIN = { base: 2000 * MAN, rate: 0.14, gross: (y) => (y >= 2027 ? 0.11 : 0.1),
+    high: [[2000, 0.14, 0], [30000, 0.20, 280], [500000, 0.25, 5880], [Infinity, 0.30, 123380]] };
+  function highDividendTax(h) {
+    let lower = 0;
+    if (h <= 0) return 0;
+    for (const [upper, rate, acc] of FIN.high) {
+      if (h <= upper * MAN) return acc * MAN + (h - lower * MAN) * rate;
+      lower = upper;
+    }
+  }
+  // interest 이자, divOther 가산 안 되는 배당(펀드·ETF·리츠·해외주식), divCorp 가산되는 국내 법인 배당, other 다른 종합소득금액, deductions 소득공제
+  function finIncomeGlobal(o) {
+    const F = o.interest + o.divOther + o.divCorp, otherBase = Math.max(0, o.other - o.deductions);
+    const otherTax = incomeTax(otherBase), withheld = F * FIN.rate, floor = withheld + otherTax;
+    if (F <= FIN.base) return { total: F, over: false, excess: 0, gross: 0, credit: 0, general: floor, compare: floor, tax: floor, otherTax, withheld, finTax: withheld, extra: 0 };
+    const excess = F - FIN.base, gross = Math.min(o.divCorp, excess) * FIN.gross(o.year);
+    const base = Math.max(0, excess + gross + o.other - o.deductions);
+    const general = incomeTax(base) + FIN.base * FIN.rate;
+    const calc = Math.max(general, floor), tax = Math.max(calc - gross, floor);
+    return { total: F, over: true, excess, gross, base, credit: calc - tax, general, compare: floor, tax, otherTax, withheld, finTax: tax - otherTax, extra: tax - otherTax - withheld };
+  }
+  function financialIncomeTax(o) {
+    const a = { year: o.year || 2026, interest: o.interest || 0, divOther: o.divOther || 0, divCorp: o.divCorp || 0, other: o.other || 0, deductions: o.deductions || 0 };
+    const high = o.high || 0, all = finIncomeGlobal({ ...a, divCorp: a.divCorp + high });
+    const r = { year: a.year, high, all, room: FIN.base - all.total };
+    if (high > 0) {
+      const rest = finIncomeGlobal(a), highTax = highDividendTax(high);
+      r.sep = { rest, highTax, finTax: rest.finTax + highTax, extra: rest.extra + highTax - high * FIN.rate };
+      r.diff = all.finTax - r.sep.finTax; // 양수면 분리과세가 유리
+      r.better = r.diff > 0.5 ? 'sep' : r.diff < -0.5 ? 'all' : 'same';
+    }
+    r.best = r.better === 'sep' ? r.sep : all;
+    r.extraLocal = Math.max(0, r.best.extra) * 1.1;
+    return r;
+  }
+
   global.Calc = {
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, MIN_WAGE, minWage, minWageNotes, loan, savings, age, bmi,
@@ -1830,6 +1870,7 @@
     CARACQ, carAcqTax,
     DUTY, dutyTax,
     HOUSE_CGT, houseLtcgRate, houseCgtDeadline, houseCgt,
+    FIN, highDividendTax, finIncomeGlobal, financialIncomeTax,
     HDEP, healthDepYears, healthDepIncome, healthDepPropBase, healthDependent,
     comma, won, korean,
   };
