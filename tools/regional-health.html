@@ -1,0 +1,212 @@
+<!--
+{"slug": "regional-health", "title": "지역가입자 건강보험료 계산기 (퇴직 후·프리랜서)", "category": "직장·급여", "order": 9.3,
+ "short": "퇴직·프리랜서·은퇴 후 건보료, 얼마 나올까",
+ "description": "퇴직자·프리랜서·은퇴자의 지역가입자 건강보험료를 소득(7.19%)과 재산 60등급 점수(211.5원)로 계산합니다. 재산 1억원 공제, 전월세 30% 평가, 주택대출 공제, 농어촌 경감, 장기요양보험료까지 반영하고 임의계속가입 보험료와 어느 쪽이 싼지 비교합니다.",
+ "lead": "세대의 1년 소득과 재산을 넣으면 매달 낼 건강보험료와 장기요양보험료를 계산합니다. 퇴직했다면 임의계속가입과 어느 쪽이 싼지도 알려 줍니다."}
+-->
+<!-- 근거 (2026-12-13 law.go.kr 원문 확인):
+     국민건강보험법(법률 제21687호, 시행 2026. 11. 27.) 제69조②③⑤⑥, 제71조①②, 제72조①, 제77조②, 제107조, 제110조 https://www.law.go.kr/법령/국민건강보험법/제69조
+     국민건강보험법 시행령(대통령령 제36867호, 시행 2026. 12. 1.) 제41조①③④, 제41조의2, 제42조①, 제42조의2, 제44조, 별표 4(개정 2024. 5. 7., 재산 60등급) https://www.law.go.kr/법령/국민건강보험법시행령/제44조
+     국민건강보험법 시행규칙(보건복지부령 제1202호, 시행 2026. 9. 28.) 제44조, 제45조, 제46조, 제62조, 별표 8 https://www.law.go.kr/법령/국민건강보험법시행규칙/제44조
+     월별 건강보험료액의 상한과 하한에 관한 고시(보건복지부고시 제2025-222호) https://www.nhis.or.kr/lm/lmxsrv/law/lawFullContent.do?SEQ=39
+     보험료 경감고시(보건복지부고시 제2025-221호) 제4조·제6조·제9조 https://www.law.go.kr/행정규칙/보험료경감고시
+     국민건강보험공단 지역보험료 모의계산(2026년 기준) 20여 건, 임의계속보험료 모의계산 4건과 원 단위까지 일치 https://www.nhis.or.kr/nhis/minwon/retrieveLocalCalcView.do
+     국민건강보험공단 임의계속가입 안내 https://www.nhis.or.kr/nhis/policy/wbhada05500m01.do , 주택금융부채 공제 안내 https://www.nhis.or.kr/nhis/policy/wbhabb22000m01.do
+     2027년 7.19%·211.5원 동결: 2026-09-08 건강보험정책심의위원회 https://www.korea.kr/news/policyNewsView.do?newsId=148971715 -->
+<form id="f" class="calc" novalidate>
+  <label>보험료를 내는 시기<select id="when">
+    <option value="2027-01-01">2027년 1월부터</option>
+    <option value="2026-01-01">2026년 (12월까지)</option></select></label>
+  <fieldset>
+    <legend>세대의 1년 소득 <span id="yearHint"></span></legend>
+    <div class="grid2">
+      <label>사업·기타소득금액 <small>프리랜서·임대 등. 수입에서 경비를 뺀 금액</small><input class="money" id="business" inputmode="numeric" placeholder="예: 30,000,000"></label>
+      <label>국민연금 등 공적연금 <small>1년에 받은 금액 전부. 절반만 반영됩니다</small><input class="money" id="pension" inputmode="numeric" placeholder="예: 12,000,000"></label>
+      <label>이자·배당 <small>1년 합계가 1천만원을 넘는 가족의 금액만</small><input class="money" id="fin" inputmode="numeric"></label>
+      <label>근로소득 <small>직장가입자였던 기간의 월급은 빼세요. 절반만 반영됩니다</small><input class="money" id="wage" inputmode="numeric"></label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>세대의 재산</legend>
+    <label>살고 있는 집<select id="home">
+      <option value="own">우리 세대가 주택을 갖고 있음</option>
+      <option value="rent">주택 없음, 전세·월세로 거주</option>
+      <option value="none">주택 없음, 보증금·월세도 없음</option></select></label>
+    <div id="box-own">
+      <label class="check"><input type="checkbox" id="knowBase"> 재산세 고지서의 과세표준을 알고 있음</label>
+      <div class="grid2">
+        <label id="box-house">주택 공시가격 합계<input class="money" id="house" inputmode="numeric" placeholder="예: 500,000,000"></label>
+        <label id="box-houseBase">주택 재산세 과세표준 합계<input class="money" id="houseBase" inputmode="numeric" placeholder="예: 220,000,000"></label>
+      </div>
+      <label class="check" id="box-one"><input type="checkbox" id="oneHouse" checked> 세대가 가진 주택이 이 한 채뿐 (1세대 1주택)</label>
+    </div>
+    <div class="grid2" id="box-rent">
+      <label>보증금<input class="money" id="deposit" inputmode="numeric" placeholder="예: 300,000,000"></label>
+      <label>월세 <small>전세면 비워 두세요</small><input class="money" id="rent" inputmode="numeric"></label>
+    </div>
+    <div class="grid2">
+      <label>토지·상가 등 과세표준 <small>없으면 비워 두세요. 시가표준액의 70%</small><input class="money" id="land" inputmode="numeric"></label>
+      <label id="box-loan">공제를 신청한 주택대출 잔액 <small>실거주용 주택 구입·전세 대출. 공단에 신청한 경우만</small><input class="money" id="loan" inputmode="numeric"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="farm"> 읍·면 지역에 살고 사업소득이 연 500만원 이하이거나 농어업인 (농어촌 경감 22%)</label>
+  </fieldset>
+  <fieldset>
+    <legend>최근 퇴직했다면</legend>
+    <label>퇴직 전 12개월 평균 월급 (세전, 비과세 제외) <small>임의계속가입 보험료와 비교합니다</small><input class="money" id="lastPay" inputmode="numeric" placeholder="예: 3,500,000"></label>
+  </fieldset>
+  <button type="submit">건강보험료 계산하기</button>
+</form>
+<div id="out" class="result" aria-live="polite"></div>
+<script>
+(function () {
+  const now = new Date();
+  if (now < Calc.parseDate('2027-01-01')) UI.$('when').value = '2026-01-01';
+  const Y = Calc.healthDepYears(now);
+  UI.$('yearHint').textContent = '(지금 쓰는 자료: ' + Y.income + '년 소득' + (Y.pension !== Y.income ? ', 연금은 ' + Y.pension + '년' : '') + ')';
+  function sync() {
+    const home = UI.val('home'), know = UI.$('knowBase').checked;
+    UI.$('box-own').hidden = home !== 'own';
+    UI.$('box-rent').hidden = home !== 'rent';
+    UI.$('box-loan').hidden = home === 'none' || (home === 'own' && !UI.$('oneHouse').checked);
+    UI.$('box-house').hidden = know;
+    UI.$('box-houseBase').hidden = !know;
+  }
+  UI.$('f').addEventListener('input', sync);
+  UI.$('f').addEventListener('change', sync);
+  sync();
+  UI.bind('f', 'out', function () {
+    const w = Calc.won, home = UI.val('home'), know = UI.$('knowBase').checked, one = UI.$('oneHouse').checked;
+    const ids = ['business', 'pension', 'fin', 'wage', 'land', 'lastPay'].concat(home === 'own' ? [know ? 'houseBase' : 'house'] : home === 'rent' ? ['deposit', 'rent'] : []);
+    if (!ids.some(function (k) { return UI.num(k) > 0; })) return null;
+    const est = home === 'own' && !know ? Calc.healthDepPropBase({ house: UI.num('house'), oneHouse: one }) : null;
+    const houseBase = home !== 'own' ? 0 : know ? UI.num('houseBase') : est.total;
+    const r = Calc.regionalHealth({ at: Calc.parseDate(UI.val('when')), business: UI.num('business'), pension: UI.num('pension'), fin: UI.num('fin'), wage: UI.num('wage'),
+      propBase: houseBase + UI.num('land'), noHouse: home !== 'own', deposit: home === 'rent' ? UI.num('deposit') : 0, rent: home === 'rent' ? UI.num('rent') : 0,
+      loan: home === 'none' || (home === 'own' && !one) ? 0 : UI.num('loan'), farm: UI.$('farm').checked, lastPay: UI.num('lastPay') });
+    const rows = [], notes = [];
+    rows.push(['반영하는 1년 소득', w(r.counted) + ' (월 ' + w(Math.floor(r.monthly)) + ')']);
+    rows.push(['① 소득 보험료', w(r.incomePart) + (r.lowIncome ? ' (연 336만원 이하라 최저보험료)' : ' (월 소득 × 7.19%)')]);
+    if (houseBase) rows.push(['주택 과세표준' + (est ? ' (어림)' : ''), w(houseBase) + (est ? ' = 공시가격 × ' + Math.round(est.fmv * 100) + '%' : '')]);
+    if (home === 'rent') rows.push(['전월세 평가액', w(r.rentEval) + ' = (보증금 + 월세 × 40) × 30%']);
+    if (r.loanCut) rows.push(['주택대출 공제', '−' + w(r.loanCut)]);
+    rows.push(['1억원 공제 뒤 재산', r.propNet ? w(r.propNet) + ' (' + r.grade + '등급, ' + Calc.comma(r.points) + '점)' : '0원']);
+    rows.push(['② 재산 보험료', w(r.propPart) + (r.points ? ' (' + Calc.comma(r.points) + '점 × 211.5원)' : '')]);
+    rows.push(['건강보험료 (① + ②)', w(r.health) + (r.capped ? ' (월 상한)' : '')]);
+    if (r.farmCut) rows.push(['농어촌 경감 22%', '−' + w(r.farmCut)]);
+    rows.push(['장기요양보험료' + (r.ltcPending ? ' (예정 요율)' : ''), w(r.ltc) + ' (건강보험료의 ' + Calc.comma(r.ltcRatio * 100, 2) + '%)']);
+    rows.push(['1년이면', w(r.total * 12)]);
+    if (r.keep) {
+      rows.push(['임의계속가입을 하면', '<strong>월 ' + w(r.keep.total) + '</strong>' + (r.keep.extra ? ' (월급 외 소득분 ' + w(r.keep.extra + r.keep.extraLtc) + ' 포함)' : '')]);
+      if (r.keep.diff > 0) notes.push('<strong>임의계속가입이 한 달 ' + w(r.keep.diff) + ' 쌉니다.</strong> 처음 받은 지역보험료 고지서의 납부기한에서 2개월 안에 공단에 신청해야 하고, 최대 36개월 동안 유지됩니다. 퇴직 전 18개월 중 직장가입자 기간이 합쳐서 1년 이상이어야 합니다.');
+      else if (r.keep.diff < 0) notes.push('<strong>그대로 지역가입자로 내는 편이 한 달 ' + w(-r.keep.diff) + ' 쌉니다.</strong> 다만 임의계속가입자는 가족을 피부양자로 올릴 수 있으니, 배우자나 부모님의 소득·재산이 많다면 세대 전체로 다시 비교해 보세요.');
+      else notes.push('지역가입자와 임의계속가입의 보험료가 같습니다.');
+      if (r.keep.extra) notes.push('임의계속가입 금액은 위에 적은 소득이 모두 퇴직한 본인 소득이라고 보고 계산했습니다. 월급 외 소득이 연 2천만원을 넘으면 넘은 만큼 보험료가 더 붙습니다.');
+    }
+    if (r.finSkipped) notes.push('이자·배당은 한 사람 합계가 1년 1천만원 이하면 보험료에 넣지 않아 0원으로 계산했습니다.');
+    else if (r.fin) notes.push('이자·배당이 1천만원을 넘으면 넘은 부분만이 아니라 <strong>전액</strong>이 소득에 들어갑니다.');
+    if (r.loanWhy === 'base') notes.push('과세표준이 2억 6,400만원(1세대 1주택 공시가격 약 6억원)을 넘는 집은 주택대출 공제 대상이 아니라서 대출을 빼지 않았습니다.');
+    if (est && houseBase) notes.push('주택 과세표준은 공시가격으로 어림했습니다. 실제 과세표준은 7·9월 재산세 고지서나 위택스에서 확인하세요.');
+    if (r.ltcPending) notes.push('2027년 건강보험료율 7.19%와 점수당 211.5원은 2026년과 같습니다. 장기요양 요율 0.9994%는 시행령 개정안(입법예고) 값이고, 2027년 월 상·하한액은 2026년 12월 13일 기준 고시 전이라 2026년 값을 썼습니다.');
+    notes.push('노인·장애인·한부모 세대 경감은 넣지 않은 금액입니다. 해당하면 실제 보험료가 더 적을 수 있습니다. 직장에 다니는 가족이 있다면 <a href="../health-dependent/">피부양자 자격 계산기</a>로 보험료를 안 내도 되는지 먼저 확인하세요.');
+    return UI.result(['매달 낼 보험료 (장기요양 포함)', w(r.total)], rows, notes);
+  });
+})();
+</script>
+<!-- guide -->
+<h2>지역가입자 건강보험료는 이렇게 정해집니다</h2>
+<p>직장가입자는 월급에 요율을 곱하고 회사와 반씩 냅니다. 지역가입자는 <strong>소득과 재산에 각각 보험료를 매겨 더하고</strong>, 전액을 직접 냅니다. 한 사람씩이 아니라 세대 단위로 계산하므로 같은 세대에 있는 지역가입자의 소득과 재산을 모두 합칩니다.</p>
+<p class="formula">건강보험료 = (1년 소득 ÷ 12 × 7.19%) + (재산 점수 × 211.5원)</p>
+<p class="formula">장기요양보험료 = 건강보험료 × 13.14% (2026년, 0.9448% ÷ 7.19%)</p>
+<p>2026년에는 아무리 적어도 월 20,160원, 많아도 4,591,740원입니다(장기요양 별도). 자동차에는 보험료를 매기지 않습니다. 2027년 요율과 점수당 금액은 2026년 9월 건강보험정책심의위원회에서 동결됐습니다.</p>
+
+<h2>소득은 무엇을 얼마나 넣나요?</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>소득</th><th>반영</th><th>참고</th></tr></thead>
+  <tbody>
+    <tr><td>사업소득·기타소득</td><td>100%</td><td>매출이 아니라 경비를 뺀 소득금액</td></tr>
+    <tr><td>이자·배당</td><td>100%</td><td>한 사람 합계가 연 1천만원 이하면 0원, 넘으면 전액</td></tr>
+    <tr><td>국민연금 등 공적연금</td><td>50%</td><td>연 1,200만원을 받으면 600만원으로 계산</td></tr>
+    <tr><td>근로소득</td><td>50%</td><td>직장가입자로 보험료를 낸 기간의 월급은 제외</td></tr>
+    <tr><td>퇴직금·양도소득</td><td>넣지 않음</td><td>시행령에 정한 6가지 소득이 아님</td></tr>
+  </tbody>
+</table>
+</div>
+<p>이렇게 더한 소득이 <strong>연 336만원(월 28만원) 이하면 소득 보험료는 최저액 20,160원</strong>입니다. 소득이 전혀 없어도 같습니다.</p>
+
+<h2>재산은 1억원을 빼고 60등급으로 나눕니다</h2>
+<p>시세가 아니라 재산세 과세표준을 씁니다. 주택·토지·건물의 과세표준을 모두 더하고 1억원을 뺀 금액이 어느 등급인지 찾습니다. 2026년 1세대 1주택의 과세표준은 공시가격의 43~45%입니다. 예금·주식은 재산에 넣지 않습니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>한 채뿐인 집의 공시가격</th><th>과세표준 (어림)</th><th>재산 보험료</th><th>소득이 없을 때 월 합계</th></tr></thead>
+  <tbody>
+    <tr><td>3억원</td><td>1억 2,900만원</td><td>36,166원</td><td>63,720원</td></tr>
+    <tr><td>5억원</td><td>2억 2,000만원</td><td>103,635원</td><td>140,050원</td></tr>
+    <tr><td>7억원</td><td>3억 1,500만원</td><td>129,226원</td><td>169,000원</td></tr>
+    <tr><td>9억원</td><td>4억 500만원</td><td>144,031원</td><td>185,760원</td></tr>
+    <tr><td>12억원</td><td>5억 4,000만원</td><td>166,027원</td><td>210,640원</td></tr>
+  </tbody>
+</table>
+</div>
+<p>월 합계는 소득 최저보험료와 장기요양보험료를 더한 2026년 금액입니다. 표에서 보듯 재산 보험료는 집값에 비례하지 않습니다. 공시가격 5억원까지 빠르게 오르고 그 뒤로는 완만합니다.</p>
+<h3>전세·월세로 살면</h3>
+<p>세대에 주택이 없으면 전월세를 재산으로 봅니다. <strong>(보증금 + 월세 × 40) × 30%</strong>로 평가하고 여기서도 1억원을 뺍니다. 그래서 다른 재산이 없다면 <strong>전세 보증금 약 3억 3,300만원까지는 재산 보험료가 0원</strong>입니다. 전세 5억원이면 재산 보험료가 월 56,682원입니다.</p>
+
+<h2>소득과 재산별 보험료 예시</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>1년 사업소득금액</th><th>재산 없음</th><th>과세표준 2억원</th><th>과세표준 3억원</th></tr></thead>
+  <tbody>
+    <tr><td>336만원 이하</td><td>22,800원</td><td>127,840원</td><td>163,020원</td></tr>
+    <tr><td>1,000만원</td><td>67,780원</td><td>172,830원</td><td>208,000원</td></tr>
+    <tr><td>2,000만원</td><td>135,570원</td><td>240,620원</td><td>275,800원</td></tr>
+    <tr><td>3,000만원</td><td>203,360원</td><td>308,400원</td><td>343,580원</td></tr>
+    <tr><td>5,000만원</td><td>338,940원</td><td>443,990원</td><td>479,170원</td></tr>
+  </tbody>
+</table>
+</div>
+<p>장기요양보험료를 포함한 2026년 월 금액입니다. 국민연금만 받는 세대는 절반만 반영되므로, 연금 2,400만원이면 사업소득 1,200만원과 보험료가 같습니다.</p>
+
+<h2>퇴직했다면 임의계속가입과 비교하세요</h2>
+<p>퇴직한 뒤 바로 다른 직장에 들어가거나 가족의 피부양자가 되지 않으면 다음 날부터 지역가입자가 됩니다. 집이 있거나 다른 소득이 있으면 보험료가 월급에서 빠지던 금액보다 커질 수 있습니다. 이때 <strong>임의계속가입</strong>을 신청하면 퇴직 전 월급을 기준으로 한 보험료를 최대 36개월 동안 냅니다. 회사 몫이 없는 대신 보험료의 50%를 깎아 주므로 직장에 다닐 때 본인이 내던 금액과 비슷합니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>퇴직 전 평균 월급</th><th>임의계속가입 보험료 (장기요양 포함)</th></tr></thead>
+  <tbody>
+    <tr><td>200만원</td><td>81,340원</td></tr>
+    <tr><td>300만원</td><td>122,020원</td></tr>
+    <tr><td>400만원</td><td>162,690원</td></tr>
+    <tr><td>500만원</td><td>203,360원</td></tr>
+    <tr><td>700만원</td><td>284,710원</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><strong>조건:</strong> 퇴직일 이전 18개월 중 직장가입자였던 기간이 합쳐서 1년 이상이어야 합니다. 개인사업장 대표로 가입한 기간은 빠집니다.</li>
+  <li><strong>신청 기한:</strong> 지역가입자가 된 뒤 처음 받은 고지서의 납부기한에서 2개월이 지나기 전까지입니다. 기한을 넘기면 신청할 수 없습니다.</li>
+  <li><strong>첫 보험료:</strong> 신청 뒤 처음 나온 보험료를 납부기한에서 2개월이 지나도록 내지 않으면 자격이 없어집니다.</li>
+  <li><strong>가족:</strong> 직장가입자처럼 피부양자를 올릴 수 있습니다. 지역보험료가 더 싸지면 중간에 탈퇴할 수도 있습니다.</li>
+</ul>
+
+<h2>보험료를 줄이는 방법</h2>
+<ul>
+  <li><strong>소득 조정 신청:</strong> 보험료는 1~2년 전 소득으로 매깁니다. 폐업했거나 소득이 크게 줄었다면 서류를 갖춰 공단에 조정을 신청할 수 있습니다. 나중에 실제 소득이 확인되면 정산하므로, 줄인 금액을 다시 낼 수도 있습니다.</li>
+  <li><strong>주택대출 공제:</strong> 실거주용 집을 살 때나 전세를 얻을 때 받은 대출은 신청하면 재산에서 빼 줍니다. 구입은 1세대 1주택이면서 과세표준 2억 6,400만원(공시가격 약 6억원) 이하인 집이 대상이고, 대출 잔액의 43~44%를 최대 5천만원까지 뺍니다. 전월세는 대출 잔액의 30%를 뺍니다. 취득일이나 입주일 전후 3개월 안에 받은 대출이어야 합니다.</li>
+  <li><strong>경감:</strong> 농어촌 지역은 22%, 섬·벽지는 50%를 깎아 줍니다. 65세 이상 노인, 장애인, 한부모 세대 등도 소득·재산에 따라 경감이 있습니다.</li>
+  <li><strong>피부양자:</strong> 직장에 다니는 자녀나 배우자가 있고 소득이 연 2천만원 이하라면 보험료를 내지 않을 수 있습니다. <a href="../health-dependent/">피부양자 자격 계산기</a>에서 확인하세요.</li>
+</ul>
+
+<h2>보험료는 언제 바뀌나요?</h2>
+<p>매년 11월에 전년도 소득과 그해 6월 1일 기준 재산세 자료로 새로 계산해 다음 해 10월까지 씁니다. 연금소득만 1월부터 전년도 금액으로 바뀝니다. 2026년 12월 보험료에는 2025년 소득과 2026년 재산세 과세표준이 들어가 있습니다.</p>
+
+<h2>자주 묻는 질문</h2>
+<h3>퇴직하면 작년 월급이 소득으로 잡히나요?</h3>
+<p>직장가입자로 보험료를 낸 기간의 월급은 빼고 계산합니다. 그래서 다른 소득이 없는 퇴직자는 소득 보험료가 최저액인 20,160원이고, 나머지는 대부분 집 때문에 나오는 재산 보험료입니다.</p>
+<h3>프리랜서는 수입 전체에 보험료를 내나요?</h3>
+<p>아닙니다. 종합소득세를 신고할 때 경비를 뺀 소득금액에 매깁니다. 수입이 4천만원이고 경비가 2,500만원이면 1,500만원이 기준입니다. 5월에 신고한 소득은 그해 11월부터 보험료에 반영됩니다.</p>
+<h3>퇴직한 달의 보험료는 어떻게 내나요?</h3>
+<p>자격이 바뀐 달은 바뀌기 전 자격으로 냅니다. 1월 15일에 퇴직하면 1월분은 직장보험료, 2월분부터 지역보험료입니다. 매월 1일에 자격이 바뀌면 그 달부터 지역보험료를 냅니다.</p>
+<h3>연금저축이나 IRP에서 받는 연금도 들어가나요?</h3>
+<p>공단은 사적연금에는 지금 보험료를 매기지 않는다고 안내하고 있습니다. 공적연금 칸에는 국민연금·공무원연금·사학연금·군인연금만 넣으세요. 유족연금이나 장애연금처럼 비과세인 연금도 빼면 됩니다.</p>
+<h3>고지서 금액과 왜 다른가요?</h3>
+<p>이 계산기는 2026년 공단 모의계산과 같은 방식으로 계산하고 20여 가지 사례에서 금액이 일치하는지 확인했지만, 세대 경감과 소득 정산액은 넣지 않았습니다. 분리과세 주택임대소득, 공동 소유 재산, 10% 넘게 오른 전월세의 인상 제한도 따로 반영하지 않습니다. 외국인은 평균보험료 기준이 따로 있습니다. 정확한 금액은 국민건강보험공단(1577-1000)에서 확인하세요.</p>

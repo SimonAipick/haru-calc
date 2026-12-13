@@ -1803,6 +1803,71 @@
       pensionMonthly: Math.floor(HDEP.income / 12) };
   }
 
+  // ---------- 지역가입자 건강보험료 + 임의계속가입 비교 (2026-12-13 law.go.kr 원문 확인) ----------
+  // 국민건강보험법(법률 제21687호, 시행 2026. 11. 27.) 제69조⑤(소득 + 재산, 세대 단위)·⑥, 제71조①②, 제72조①, 제107조(10원 미만 끝수 버림), 제110조(임의계속가입)
+  // 시행령(대통령령 제36867호, 시행 2026. 12. 1.) 제41조④(2천만원), 제42조①(주택이 없을 때만 전월세), 제42조의2②③(주택대출 제외), 제44조(1만분의 719, 211.5원),
+  //   별표 4 <개정 2024. 5. 7.>(1억원 공제, 재산 60등급)
+  // 시행규칙(보건복지부령 제1202호) 제44조(근로·연금 50%, 소득월액 28만원 이하는 하한액, 금융소득 1천만원 이하 제외), 별표 8((보증금 + 월세 × 40) × 30%)
+  // 월별 건강보험료액의 상한과 하한에 관한 고시(제2025-222호) 20,160원 ~ 4,591,740원, 보험료 경감고시(제2025-221호) 제4조(농어촌 22%)·제9조(임의계속 50%)
+  // 장기요양은 공단 모의계산과 같이 건강보험료 대비 비율을 소수 넷째 자리로 반올림해 곱함(0.9448 ÷ 7.19 = 13.14%)
+  const REGION = { perPoint: 211.5, propDeduct: 10000 * MAN, min: 20160, max: 4591740, lowMonthly: 28 * MAN, pensionWage: 0.5,
+    loanMax: 5000 * MAN, loanBaseMax: 26400 * MAN, rentRate: 0.3, rentMonths: 40, farm: 0.22, otherOver: 2000 * MAN,
+    // [등급 상한(만원, 이하), 점수]
+    grades: [[450, 22], [900, 44], [1350, 66], [1800, 97], [2250, 122], [2700, 146], [3150, 171], [3600, 195], [4050, 219], [4500, 244],
+      [5020, 268], [5590, 294], [6220, 320], [6930, 344], [7710, 365], [8590, 386], [9570, 412], [10700, 439], [11900, 465], [13300, 490],
+      [14800, 516], [16400, 535], [18300, 559], [20400, 586], [22700, 611], [25300, 637], [28100, 659], [31300, 681], [34900, 706], [38800, 731],
+      [43200, 757], [48100, 785], [53600, 812], [59700, 841], [66500, 881], [74000, 921], [82400, 961], [91800, 1001], [103000, 1041], [114000, 1091],
+      [127000, 1141], [142000, 1191], [158000, 1241], [176000, 1291], [196000, 1341], [218000, 1391], [242000, 1451], [270000, 1511], [300000, 1571], [330000, 1641],
+      [363000, 1711], [399300, 1781], [439230, 1851], [483153, 1921], [531468, 1991], [584615, 2061], [643077, 2131], [707385, 2201], [778124, 2271], [Infinity, 2341]] };
+  function regionGrade(amount) {
+    if (amount <= 0) return { grade: 0, points: 0 };
+    const i = REGION.grades.findIndex(([top]) => amount <= top * MAN);
+    return { grade: i + 1, points: REGION.grades[i][1] };
+  }
+  const fl10 = (x) => Math.floor(x / 10 + 1e-7) * 10;
+  function regionLtc(at) {
+    let r = SOCIAL.ltcRates[0];
+    SOCIAL.ltcRates.forEach((x) => { if (at >= parseDate(x.from)) r = x; });
+    return { ratio: Math.round(r.rate / SOCIAL.healthRate * 1e4) / 1e4, pending: !!r.pending };
+  }
+  // o: { at(기준일), business(사업·기타소득금액), fin(이자+배당), pension(공적연금 총액), wage(총급여), propBase(재산세 과세표준 합), noHouse(주택 없음), deposit, rent,
+  //      loan(공제 신청한 주택대출 잔액, 구입 또는 전월세), farm(농어촌 경감), lastPay(퇴직 전 12개월 평균 보수월액) }
+  function regionalHealth(o) {
+    const R = REGION, n = (k) => Math.max(0, o[k] || 0), at = o.at || parseDate('2026-12-01'), L = regionLtc(at);
+    const fin = n('fin') > HDEP.fin ? n('fin') : 0;
+    const raw = n('business') + fin + n('pension') + n('wage');
+    const counted = n('business') + fin + (n('pension') + n('wage')) * R.pensionWage;
+    const monthly = counted / 12, lowIncome = monthly <= R.lowMonthly;
+    const incomePart = lowIncome ? R.min : Math.min(R.max, fl(monthly * SOCIAL.healthRate / 10000));
+    const propBase = n('propBase');
+    // 전월세는 주택이 없을 때만 넣음(시행령 제42조①2호). 주택 없이 토지만 있으면 둘을 합산(별표 4 제1호, 공단 모의계산으로 확인)
+    const rentEval = o.noHouse ? Math.floor((n('deposit') + n('rent') * R.rentMonths) * R.rentRate) : 0;
+    let loanCut = 0, loanWhy = '';
+    if (n('loan')) {
+      if (o.noHouse) loanCut = Math.min(n('loan') * R.rentRate, n('deposit') * R.rentRate);
+      else if (propBase > R.loanBaseMax) loanWhy = 'base';
+      // 1세대 1주택 공정시장가액비율: 공시가격 3억 이하(과표 1.29억 이하) 43%, 6억 이하(과표 2.64억 이하) 44%
+      else loanCut = Math.min(n('loan') * (propBase <= 12900 * MAN ? 0.43 : 0.44), propBase, R.loanMax);
+    }
+    const propNet = Math.max(0, propBase + rentEval - R.propDeduct - loanCut);
+    const g = regionGrade(propNet), propPart = fl(g.points * R.perPoint);
+    const health = Math.min(R.max, Math.max(R.min, fl10(incomePart + propPart)));
+    const farmCut = o.farm ? fl10(health * R.farm) : 0;
+    const ltc = fl10((health - farmCut) * L.ratio);
+    const r = { raw, counted, fin, finSkipped: n('fin') > 0 && !fin, monthly, lowIncome, incomePart, propBase, rentEval, loanCut, loanWhy, propNet, grade: g.grade, points: g.points, propPart,
+      health, capped: health === R.max, farmCut, ltc, ltcRatio: L.ratio, ltcPending: L.pending, total: health - farmCut + ltc, keep: null };
+    if (n('lastPay')) {
+      const full = Math.min(SOCIAL.healthMax, Math.max(SOCIAL.healthMin, fl(n('lastPay') * SOCIAL.healthRate / 10000)));
+      const base = fl10(full / 2), baseLtc = fl10(base * L.ratio);
+      // 보수 외 소득이 연 2천만원을 넘으면 초과분에 따로 부과 (소득 종류 비율대로 근로·연금은 50%)
+      const extra = raw > R.otherOver ? Math.min(R.max, fl10((raw - R.otherOver) / 12 * (counted / raw) * SOCIAL.healthRate / 10000)) : 0;
+      const extraLtc = fl10(extra * L.ratio);
+      r.keep = { base, baseLtc, extra, extraLtc, total: base + baseLtc + extra + extraLtc };
+      r.keep.diff = r.total - r.keep.total;
+    }
+    return r;
+  }
+
   // ---------- 금융소득종합과세 + 고배당기업 배당 분리과세 (2026-12-12 law.go.kr 원문 확인) ----------
   // 소득세법 제14조③5·6호(2천만원 이하 분리과세, 조특법 분리과세 소득은 2천만원 판정에서 제외)·④(가산액은 판정에서 제외), 제15조2호(산출세액 − 배당세액공제와 제62조2호 중 큰 금액),
   //   제17조③(배당가산율 10%, 2027. 1. 1. 이후 지급분 11%: 법률 제21221호 제17조제3항·부칙 제1조·제14조), 제56조, 제62조, 제129조①(14%), 시행령 제116조의2(이자 → 그 밖의 배당 → 고배당 → 가산 대상 배당 순으로 합산)
@@ -1872,6 +1937,7 @@
     HOUSE_CGT, houseLtcgRate, houseCgtDeadline, houseCgt,
     FIN, highDividendTax, finIncomeGlobal, financialIncomeTax,
     HDEP, healthDepYears, healthDepIncome, healthDepPropBase, healthDependent,
+    REGION, regionGrade, regionalHealth,
     comma, won, korean,
   };
 

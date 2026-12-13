@@ -950,6 +950,48 @@ eq('fin hd 1', C.highDividendTax(2000 * W), 280 * W); eq('fin hd 2', C.highDivid
 eq('fin order', fin({ interest: 1000 * W, divOther: 500 * W, divCorp: 1000 * W }).all.gross, 50 * W);
 eq('fin edge 0', fin({ interest: 8120 * W, deductions: 150 * W }).all.extra, 0); eq('fin edge 1', fin({ interest: 8220 * W, deductions: 150 * W }).all.extra, 10 * W);
 
+// 지역가입자 건강보험료: 기대값은 국민건강보험공단 '지역보험료 모의계산'(2026년 기준, 2026-12-13 실행) 결과
+// 손 계산 예: 사업 3,000만·과표 3억 → 250만 × 7.19% = 179,750 / 2억 = 24등급 586점 × 211.5 = 123,939 → 303,689 → 303,680, × 13.14% = 39,903 → 39,900
+var rh = function (o, at) { ['business', 'pension', 'wage', 'propBase', 'deposit', 'rent', 'loan', 'fin'].forEach(function (k) { if (o[k]) o[k] *= W; }); if (at) o.at = D(at); return C.regionalHealth(o); };
+[ // [이름, 입력(만원), 점수, 건강보험료, 장기요양, 합계]
+  ['base', { business: 3000, propBase: 30000 }, 586, 303680, 39900, 343580],
+  ['336', { business: 336 }, 0, 20160, 2640, 22800],
+  ['337', { business: 337 }, 0, 20190, 2650, 22840],
+  ['pension', { pension: 2400, propBase: 22000 }, 490, 175530, 23060, 198590],
+  ['low pension', { pension: 600, propBase: 15000 }, 268, 76840, 10090, 86930],
+  ['wage', { wage: 3000, business: 500 }, 0, 119830, 15740, 135570],
+  ['jeonse 2eok', { noHouse: true, deposit: 20000 }, 0, 20160, 2640, 22800],
+  ['rent', { noHouse: true, deposit: 50000, rent: 100 }, 320, 87840, 11540, 99380],
+  ['house loan', { business: 3000, propBase: 22000, loan: 5000 }, 439, 272590, 35810, 308400],
+  ['house loan 1eok', { business: 3000, propBase: 22000, loan: 10000 }, 365, 256940, 33760, 290700],
+  ['house loan cap', { propBase: 24000, loan: 30000 }, 412, 107290, 14090, 121380],
+  ['jeonse loan', { business: 2000, noHouse: true, deposit: 50000, loan: 10000 }, 122, 145630, 19130, 164760],
+  ['farm', { business: 400, propBase: 20000, farm: true }, 439, 116810, 11970, 103090],
+  ['max', { business: 90000, propBase: 100000 }, 1001, 4591740, 603350, 5195090],
+  ['grade1', { propBase: 10450 }, 22, 24810, 3260, 28070],
+  ['grade2', { propBase: 10451 }, 44, 29460, 3870, 33330],
+  ['1eok', { pension: 2400, propBase: 10000 }, 0, 71900, 9440, 81340],
+  ['land + jeonse', { noHouse: true, propBase: 15000, deposit: 50000 }, 586, 144090, 18930, 163020],
+  ['2eok', { propBase: 20000 }, 439, 113000, 14840, 127840],
+  ['mixed low', { business: 100, pension: 300, propBase: 30000 }, 586, 144090, 18930, 163020],
+].forEach(function (c) {
+  var r = rh(c[1]);
+  eq('region pt ' + c[0], r.points, c[2]); eq('region health ' + c[0], r.health, c[3]); eq('region ltc ' + c[0], r.ltc, c[4]); eq('region total ' + c[0], r.total, c[5]);
+});
+eq('region loan 5460', rh({ propBase: 22000, loan: 5460 }).points, 439); eq('region loan 5580', rh({ propBase: 22000, loan: 5580 }).points, 412);
+eq('region loan 575', rh({ propBase: 12500, loan: 575 }).points, 146); eq('region loan 590', rh({ propBase: 12500, loan: 590 }).points, 122);
+eq('region loan over', rh({ propBase: 27000, loan: 10000 }).loanWhy, 'base'); eq('region loan jeonse full', rh({ noHouse: true, deposit: 50000, loan: 60000 }).points, 0);
+// 임의계속보험료: 공단 '임의계속보험료 모의계산' 결과 (보수월액 300만 → 107,850 + 14,170)
+var k1 = rh({ lastPay: 3000000 }).keep; eq('keep base', k1.base, 107850); eq('keep ltc', k1.baseLtc, 14170); eq('keep total', k1.total, 122020);
+var k2 = rh({ lastPay: 3000000, business: 3000 }).keep; eq('keep extra', k2.extra, 59910); eq('keep2 total', k2.total, 189800);
+var k3 = rh({ lastPay: 3333333, business: 1000, pension: 3000 }).keep; eq('keep3 extra', k3.extra, 74890); eq('keep3 total', k3.total, 220300);
+eq('keep low', rh({ lastPay: 500000 }).keep.total, 20330);
+// 금융소득 1,000만 이하 제외 / 1원 초과면 전액, 2027년 장기요양(예정) 13.90%, 등급표 60개·오름차순
+eq('region fin skip', rh({ fin: 1000 }).counted, 0); eq('region fin all', rh({ fin: 1200 }).counted, 12000000);
+eq('region 2027 ltc', rh({ business: 3000, propBase: 30000 }, '2027-01-01').ltc, 42210); eq('region 2027 pend', rh({}, '2027-01-01').ltcPending, true);
+eq('region grades', C.REGION.grades.length, 60);
+eq('region grades asc', C.REGION.grades.every(function (g, i, a) { return !i || (g[0] > a[i - 1][0] && g[1] > a[i - 1][1]); }), true);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
