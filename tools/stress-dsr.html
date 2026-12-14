@@ -1,0 +1,208 @@
+<!--
+{"slug": "stress-dsr", "title": "스트레스 DSR 계산기 (주택담보대출 한도)", "category": "금융", "order": 1.5,
+ "short": "내 연봉으로 주담대 얼마까지 나올까",
+ "description": "연소득과 금리를 넣으면 스트레스 DSR을 반영한 주택담보대출 한도를 계산합니다. 수도권·규제지역 3.0%, 지방 0.75%(2027년 6월까지)와 변동·혼합형·주기형별 적용비율, 신용대출 차감, 집값별 6억·4억·2억 한도와 LTV까지 한 번에 봅니다.",
+ "lead": "연소득, 지역, 금리 유형을 넣으면 주택담보대출이 얼마까지 나오는지, 무엇 때문에 한도가 막히는지 알려 줍니다."}
+-->
+<!-- 근거 (2026-12-14 원문 확인):
+     금융위 2026-12-10 "2026년 11월 가계대출 동향(잠정) 및 가계부채 점검회의 개최": 표1(수도권·규제지역 3.0%×100%, 지방 1.5%×50%, 신용·기타 1.5%×100%, 2027년 상반기 지방 2단계 유지), 표2(대출유형별 적용비율)
+       https://www.fsc.go.kr/no010101/88341
+     금융위 2025-10-15: 수도권·규제지역 스트레스 금리 하한 3.0%, 집값별 6억·4억·2억 한도, 1주택자 전세대출 이자 DSR 반영, 규제지역 LTV 40%  https://www.fsc.go.kr/no010101/85432
+     금융위 2025-06-27: 수도권·규제지역 주담대 만기 30년 이내, 생애최초 LTV 70%, 생활안정자금 1억원  https://www.fsc.go.kr/no010101/84824
+     금융위 2026-08-13 종합대책: DSR 은행 40%·2금융권 50%, LTV, 집값별 한도 유지, 2027-01-01 소득산정 기준  https://www.fsc.go.kr/no010101/87517 , https://www.korea.kr/multi/visualNewsView.do?newsId=148970085
+     은행업감독규정 별표 6 제2호(LTV)·제4호(총대출 1억원 초과 40%, 적용 제외 대출), 은행업감독업무시행세칙 별표 18 제12호·제12-2호 사목(만기 40년)·표 3(부채 산정방식)
+       https://www.law.go.kr/행정규칙/은행업감독규정 , https://www.law.go.kr/행정규칙/은행업감독업무시행세칙
+     규제지역: 국토부 2025-10-15, 2026-06-30(7월 1일 동탄·기흥·구리)  https://www.korea.kr/news/policyNewsView.do?newsId=148950973 , https://www.korea.kr/news/policyNewsView.do?newsId=148967354 -->
+<form id="f" class="calc" novalidate>
+  <fieldset>
+    <legend>살 집이 있는 곳</legend>
+    <div class="seg">
+      <label><input type="radio" name="region" value="reg" checked> 규제지역 (서울 전체·경기 15곳)</label>
+      <label><input type="radio" name="region" value="metro"> 그 밖의 수도권</label>
+      <label><input type="radio" name="region" value="local"> 지방</label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>빌릴 곳</legend>
+    <div class="seg">
+      <label><input type="radio" name="sector" value="bank" checked> 은행 (DSR 40%)</label>
+      <label><input type="radio" name="sector" value="nonbank"> 보험사·저축은행 등 2금융권 (50%)</label>
+    </div>
+  </fieldset>
+  <div class="grid2">
+    <label>연소득 <small>세전, 배우자 소득을 합치면 배우자 대출도 함께 넣으세요</small><input class="money" id="income" inputmode="numeric" placeholder="예: 60,000,000"></label>
+    <label>주담대 금리 (%) <small>은행에서 안내받은 금리</small><input id="rate" inputmode="decimal" placeholder="예: 4.5"></label>
+    <label>만기 (년) <small>수도권·규제지역은 30년까지</small><input type="number" id="years" inputmode="numeric" min="1" max="40" step="1" value="30"></label>
+    <label>금리 유형
+      <select id="type">
+        <option value="variable">변동금리 (고정 5년 미만 포함)</option>
+        <option value="mixed">혼합형 (처음 몇 년 고정, 그 뒤 변동)</option>
+        <option value="periodic" selected>주기형 (5년 등 주기마다 금리 변경)</option>
+        <option value="fixed">만기까지 고정금리</option>
+      </select></label>
+    <label>고정 기간 또는 변경 주기 (년) <small>혼합형·주기형만</small><input type="number" id="fixedYears" inputmode="numeric" min="1" max="40" step="1" value="5"></label>
+  </div>
+  <fieldset>
+    <legend>이미 있는 대출</legend>
+    <div class="grid2">
+      <label>신용대출 잔액 <small>마이너스통장은 한도 전체</small><input class="money" id="credit" inputmode="numeric" placeholder="없으면 비움"></label>
+      <label>신용대출 금리 (%)<input id="creditRate" inputmode="decimal" placeholder="예: 6"></label>
+      <label>신용대출 분할상환 만기 (년) <small>일시상환·마이너스통장은 비움</small><input type="number" id="creditYears" inputmode="numeric" min="1" max="10" step="1"></label>
+      <label>그 밖의 대출 1년 원리금 <small>다른 주담대, 자동차 할부, 학자금, 카드론 등</small><input class="money" id="otherYear" inputmode="numeric" placeholder="없으면 비움"></label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>선택 입력</legend>
+    <div class="grid2">
+      <label>집값 (시가) <small>LTV와 집값별 한도까지 볼 때</small><input class="money" id="price" inputmode="numeric" placeholder="예: 900,000,000"></label>
+      <label>빌리고 싶은 금액 <small>그때의 DSR 확인</small><input class="money" id="want" inputmode="numeric" placeholder="예: 300,000,000"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="first"> 세대원 모두 집을 가진 적이 없는 생애최초 구입이다</label>
+  </fieldset>
+  <button type="submit">한도 계산하기</button>
+</form>
+<div id="out" class="result" aria-live="polite"></div>
+<script>
+UI.bind('f', 'out', function () {
+  const income = UI.num('income');
+  if (!income || !UI.$('rate').value.trim()) return null;
+  const region = UI.val('region'), type = UI.$('type').value, years = Math.round(UI.num('years')), ratePct = UI.num('rate');
+  if (!years) return null;
+  if (ratePct > 20) throw new Error('금리는 % 단위로 넣어 주세요 (예: 4.5).');
+  if (region !== 'local' && years > 30) throw new Error('수도권·규제지역 주택담보대출은 만기가 30년까지입니다.');
+  if (years > 40) throw new Error('DSR을 계산할 때 만기는 40년까지만 인정합니다.');
+  const fixedYears = Math.round(UI.num('fixedYears')) || 0, hybrid = type === 'mixed' || type === 'periodic';
+  if (hybrid && !fixedYears) throw new Error('고정 기간이나 금리 변경 주기를 넣어 주세요 (예: 5).');
+  if (hybrid && fixedYears > years) throw new Error('고정 기간이 만기보다 깁니다.');
+  const price = UI.num('price') || 0, want = UI.num('want') || 0, credit = UI.num('credit') || 0;
+  const base = { income, sector: UI.val('sector'), region, ratePct, years, credit, creditRate: UI.num('creditRate') || 0,
+    creditYears: Math.round(UI.num('creditYears')) || 0, otherYear: UI.num('otherYear') || 0, price, want, first: UI.$('first').checked };
+  const r = Calc.dsrLimit(Object.assign({ type, fixedYears }, base));
+  const man = (n) => Calc.won(Math.floor(n / 10000 + 1e-6) * 10000);
+  const pct = (n) => (Math.round(n * 1000) / 1000) + '%';
+  const s = r.stress;
+  const rows = [
+    ['더하는 스트레스 금리', pct(s.add) + 'p (' + pct(s.stress) + ' × ' + s.base * 100 + '% × ' + s.typeRate * 100 + '%)'],
+    ['한도 계산에 쓰는 금리', pct(ratePct + s.add) + ' (실제 내는 이자는 ' + pct(ratePct) + ' 그대로)'],
+    ['1년에 갚을 수 있는 원리금', Calc.won(income * r.limit) + ' (연소득의 ' + r.limit * 100 + '%)'],
+    ['이미 있는 대출의 1년 원리금', Calc.won(r.used)],
+    ['DSR로 본 한도', man(r.max)],
+  ];
+  const capName = { ltv: 'LTV ' + Math.round((r.ltvRate || 0) * 100) + '% 한도', price: '집값별 주담대 한도', first: '생애최초 대출 한도' };
+  r.caps.forEach((c) => rows.push([capName[c[0]], man(c[1])]));
+  if (r.max > 0) rows.push(['스트레스 금리가 없었다면 (DSR만)', man(r.noStress)]);
+  if (r.final > 0) rows.push(['한도까지 빌릴 때 첫해 월 상환액', Calc.won(r.final / Calc.annuityFactor(ratePct, years))]);
+  if (want) {
+    rows.push([Calc.korean(want) + '원을 빌리면 DSR', (r.wantDsr * 100).toFixed(1) + '% (' + (r.wantDsr <= r.limit + 1e-9 ? '기준 안' : '기준 ' + r.limit * 100 + '% 초과') + ')']);
+    rows.push([Calc.korean(want) + '원의 실제 월 상환액', Calc.won(r.wantPay)]);
+  }
+  const notes = [];
+  if (!r.room) notes.push('이미 있는 대출의 원리금만으로 DSR 기준을 채워, 이 조건으로는 새 주택담보대출이 나오기 어렵습니다.');
+  else if (r.by !== 'dsr') notes.push('소득보다 <strong>' + capName[r.by] + '</strong>가 먼저 걸립니다. 소득이 늘어도 한도는 그대로입니다.');
+  else if (price) notes.push('집값 쪽 한도보다 <strong>소득(DSR)</strong>이 먼저 걸립니다. 기존 대출을 줄이거나 금리 유형을 바꾸면 한도가 달라집니다.');
+  if (credit > 0 && r.room) {
+    const clear = Calc.dsrLimit(Object.assign({ type, fixedYears }, base, { credit: 0 }));
+    if (clear.final - r.final >= 10000) notes.push('신용대출을 모두 갚으면 한도가 ' + man(clear.final - r.final) + ' 늘어납니다.');
+  }
+  if (credit + r.max < Calc.DSR.freeTotal) notes.push('새 대출까지 더한 총대출이 1억원 이하이면 이 DSR 기준을 적용하지 않아, 위 금액보다 더 나올 수 있습니다.');
+  const list = [['변동금리', 'variable', 0], ['5년 혼합형', 'mixed', 5], ['5년 주기형', 'periodic', 5], ['만기까지 고정', 'fixed', 0]].filter((x) => x[2] <= years);
+  let table = '<h3>금리 유형별 DSR 한도 (금리가 모두 ' + pct(ratePct) + '일 때)</h3><div class="table-wrap"><table><thead><tr><th>유형</th><th>스트레스 금리</th><th>DSR 한도</th></tr></thead><tbody>';
+  list.forEach((x) => {
+    const y = Calc.dsrLimit(Object.assign({}, base, { type: x[1], fixedYears: x[2] }));
+    table += '<tr><td>' + x[0] + '</td><td>+' + pct(y.stress.add) + 'p</td><td>' + man(y.max) + '</td></tr>';
+  });
+  table += '</tbody></table></div>';
+  notes.push('원리금균등 상환, 무주택자(또는 기존 집을 처분하는 1주택자)의 집 구입 대출로 보고 계산했습니다. 은행의 소득 인정 방식, 신용점수, 가계대출 총량 관리에 따라 실제 승인 금액은 더 적을 수 있습니다.');
+  return UI.result(['예상 대출 한도', man(r.final)], rows, notes) + table;
+});
+</script>
+<!-- guide -->
+<h2>스트레스 DSR이 뭔가요?</h2>
+<p>DSR은 1년 동안 갚아야 할 모든 대출의 원금과 이자를 연소득으로 나눈 비율입니다. 총대출이 1억원을 넘으면 은행은 40%, 2금융권은 50% 안에서만 빌려줍니다. 연소득 6,000만원이면 은행 기준으로 1년에 2,400만원, 한 달에 200만원까지 갚는 대출이 한계입니다.</p>
+<p><strong>스트레스 DSR</strong>은 앞으로 금리가 오를 때를 대비해, 한도를 계산할 때만 금리를 더 높게 잡는 제도입니다. 실제로 내는 이자가 오르는 것은 아니지만 빌릴 수 있는 금액은 줄어듭니다.</p>
+<p class="formula">더하는 금리 = 스트레스 금리 × 기본 적용비율 × 대출 유형별 적용비율</p>
+
+<h2>지역별 스트레스 금리 (2026년 12월 기준)</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>대출</th><th>스트레스 금리</th><th>기본 적용비율</th><th>변동금리에 더하는 값</th></tr></thead>
+  <tbody>
+    <tr><td>수도권·규제지역 주담대</td><td>3.0%</td><td>100%</td><td>3.0%p</td></tr>
+    <tr><td>지방 주담대 (규제지역 제외)</td><td>1.5%</td><td>50%</td><td>0.75%p</td></tr>
+    <tr><td>신용대출 등 (신용대출은 잔액 1억원 초과만)</td><td>1.5%</td><td>100%</td><td>1.5%p</td></tr>
+  </tbody>
+</table>
+</div>
+<p>지방 주담대를 낮게 봐주는 2단계 기준은 2026년 말에 끝날 예정이었지만, 금융위원회가 2026년 12월 10일 <strong>2027년 6월 30일까지</strong> 이어 가겠다고 발표했습니다. 2027년 상반기에 쓸 스트레스 금리는 은행연합회가 12월 말에 고시합니다. 이 계산기는 지금 적용되는 값으로 계산합니다.</p>
+
+<h2>혼합형·주기형은 얼마나 유리한가요?</h2>
+<p>금리가 고정되는 기간이 길수록 스트레스 금리를 덜 더합니다. 고정 기간(또는 금리 변경 주기)이 만기에서 차지하는 비중으로 나눕니다. 5년 미만이면 변동금리와 똑같이 100%를 더합니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>고정 기간 ÷ 만기</th><th>30년 만기라면</th><th>혼합형 (수도권 / 지방)</th><th>주기형 (수도권 / 지방)</th></tr></thead>
+  <tbody>
+    <tr><td>30% 미만</td><td>5년~9년 미만</td><td>80% / 60%</td><td>40% / 30%</td></tr>
+    <tr><td>30~50%</td><td>9년~15년 미만</td><td>60% / 40%</td><td>30% / 20%</td></tr>
+    <tr><td>50~70%</td><td>15년~21년 미만</td><td>40% / 20%</td><td>20% / 10%</td></tr>
+    <tr><td>70% 이상</td><td>21년 이상</td><td colspan="2">더하지 않음</td></tr>
+  </tbody>
+</table>
+</div>
+<p>혼합형은 처음 5년만 고정이고 그 뒤로 변동금리가 되는 상품, 주기형은 5년마다 금리를 다시 정하는 상품입니다. 같은 '5년 고정'이라고 불러도 한도가 다르니 상품설명서에서 5년 뒤 금리가 어떻게 정해지는지 확인하세요.</p>
+
+<h2>연소득별 대출 한도표</h2>
+<p>은행, 금리 연 4.5%, 30년 원리금균등, 다른 대출이 없을 때 DSR로만 본 한도입니다. 1만원 미만은 버렸습니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>연소득</th><th>수도권 변동</th><th>수도권 5년 혼합형</th><th>수도권 5년 주기형</th><th>지방 변동</th></tr></thead>
+  <tbody>
+    <tr><td>4,000만원</td><td>1억 9,069만원</td><td>2억 244만원</td><td>2억 2,972만원</td><td>2억 4,145만원</td></tr>
+    <tr><td>5,000만원</td><td>2억 3,836만원</td><td>2억 5,306만원</td><td>2억 8,715만원</td><td>3억 182만원</td></tr>
+    <tr><td>6,000만원</td><td>2억 8,603만원</td><td>3억 367만원</td><td>3억 4,458만원</td><td>3억 6,218만원</td></tr>
+    <tr><td>8,000만원</td><td>3억 8,138만원</td><td>4억 489만원</td><td>4억 5,945만원</td><td>4억 8,291만원</td></tr>
+    <tr><td>1억원</td><td>4억 7,672만원</td><td>5억 612만원</td><td>5억 7,431만원</td><td>6억 364만원</td></tr>
+  </tbody>
+</table>
+</div>
+<p>연소득 6,000만원인 사람이 수도권에서 변동금리로 빌리면 스트레스 금리가 없을 때보다 한도가 1억원 넘게 줄어듭니다. 5년 주기형을 고르면 그중 절반 정도를 되찾습니다.</p>
+
+<h2>이미 있는 대출은 이렇게 들어갑니다</h2>
+<ul>
+  <li><strong>신용대출·마이너스통장:</strong> 실제로는 이자만 내더라도 원금을 5년에 나눠 갚는다고 봅니다. 마이너스통장은 쓰지 않은 돈까지 <strong>한도 전체</strong>가 들어갑니다. 금리 6%인 3,000만원이면 1년 원리금이 780만원으로 잡힙니다.</li>
+  <li><strong>매달 나눠 갚는 신용대출:</strong> 약정 만기로 나누되 5년보다 짧으면 5년, 10년보다 길면 10년으로 봅니다. 거치기간 없이 고르게 갚고, 나눠 갚는 돈이 대출액의 40% 이상이어야 합니다.</li>
+  <li><strong>카드론, 자동차 할부, 학자금대출:</strong> 새 주담대를 받을 때 기존 빚으로 계산합니다. 할부와 학자금은 앞으로 1년 동안 실제로 갚는 금액을 넣으세요.</li>
+  <li><strong>전세대출:</strong> 대부분 들어가지 않습니다. 다만 <strong>1주택자가 수도권·규제지역에서 세입자로 받은 전세대출</strong>은 2025년 10월 29일부터 이자를 넣습니다. 해당하면 1년 이자를 '그 밖의 대출 1년 원리금'에 더하세요.</li>
+</ul>
+
+<h2>DSR 말고 걸리는 한도</h2>
+<p>DSR로 5억원이 나와도 집값 쪽 한도가 낮으면 그만큼만 빌릴 수 있습니다. 가장 작은 금액이 실제 한도입니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>구분</th><th>규제지역</th><th>그 밖의 수도권</th><th>지방</th></tr></thead>
+  <tbody>
+    <tr><td>LTV (무주택)</td><td>40%</td><td>70%</td><td>70%</td></tr>
+    <tr><td>LTV (생애최초)</td><td>70%</td><td>70%</td><td>80% (최대 6억원)</td></tr>
+    <tr><td>집값 15억원 이하</td><td colspan="2">최대 6억원</td><td>없음</td></tr>
+    <tr><td>집값 15억원 초과 25억원 이하</td><td colspan="2">최대 4억원</td><td>없음</td></tr>
+    <tr><td>집값 25억원 초과</td><td colspan="2">최대 2억원</td><td>없음</td></tr>
+    <tr><td>만기</td><td colspan="2">30년까지</td><td>DSR 계산은 40년까지</td></tr>
+  </tbody>
+</table>
+</div>
+<p><strong>규제지역</strong>은 서울 25개 구 전체와 경기 과천, 광명, 구리, 의왕, 하남, 성남(분당·수정·중원), 수원(영통·장안·팔달), 안양 동안, 용인(수지·기흥), 화성 동탄입니다. 동탄·기흥·구리는 2026년 7월 1일에 추가됐습니다. 지정은 정부 발표로 바뀌니 계약 전에 다시 확인하세요.</p>
+<p>살고 있는 집을 담보로 생활비를 빌리는 대출은 수도권·규제지역에서 1억원까지이고, 집을 팔지 않고 한 채를 더 사는 대출은 수도권·규제지역에서 나오지 않습니다.</p>
+
+<h2>2027년부터 소득 계산이 달라집니다</h2>
+<p>2027년 1월 1일부터는 소득이 갑자기 늘어난 해의 금액을 그대로 쓰지 못합니다. 금융위원회 발표에 따르면 소득이 <strong>20% 넘게 늘었으면 최근 2년 평균, 30% 넘게 늘었으면 최근 3년 평균</strong>으로 DSR을 계산합니다. 성과급을 크게 받은 해라면 평균 소득을 연소득 칸에 넣어 보세요. 증가율을 재는 방법과 예외는 대출받을 은행에 확인해야 합니다.</p>
+
+<h2>자주 묻는 질문</h2>
+<h3>한도를 늘리려면 무엇부터 해야 하나요?</h3>
+<p>쓰지 않는 마이너스통장을 해지하거나 신용대출을 갚는 것이 효과가 큽니다. 원금을 5년에 갚는다고 보기 때문에 금액에 비해 한도를 많이 깎습니다. 위 계산기에 신용대출을 넣으면 다 갚았을 때 늘어나는 한도를 보여 줍니다. 그다음은 금리 유형을 주기형이나 장기 고정으로 바꿔 비교해 보세요.</p>
+<h3>배우자 소득을 합칠 수 있나요?</h3>
+<p>합칠 수 있습니다. 대신 배우자의 대출도 모두 더해야 합니다. 배우자에게 큰 신용대출이 있으면 합치지 않는 편이 나을 수 있으니 두 경우를 모두 계산해 보세요.</p>
+<h3>DSR을 보지 않는 대출도 있나요?</h3>
+<p>분양 중도금대출, 이주비대출, 전세자금대출, 햇살론·새희망홀씨 같은 서민금융상품, 300만원 이하 소액대출, 보험계약대출, 예·적금담보대출 등은 새로 받을 때 DSR 한도를 적용하지 않습니다. 하지만 나중에 주담대를 받을 때 기존 빚으로 잡히는 것이 많습니다.</p>
+<h3>대출을 갈아탈 때도 스트레스 DSR을 보나요?</h3>
+<p>다른 은행으로 옮기는 대환대출은 새 대출로 보기 때문에 한도를 다시 계산합니다. 금리 차이로 얻는 이득은 <a href="../refinance/">대출 갈아타기 계산기</a>, 월 상환액과 전체 이자는 <a href="../loan-interest/">대출이자 계산기</a>에서 볼 수 있습니다.</p>
+<h3>은행에서 안내받은 한도와 왜 다른가요?</h3>
+<p>은행은 원천징수영수증이나 건강보험료로 소득을 따로 산정하고, 작은방 보증금만큼 LTV 한도를 빼거나 자체 기준을 더 엄격하게 둡니다. 이 계산기는 제도상 최대 금액을 어림하는 용도이니 계약금을 내기 전에 은행에서 한도를 먼저 확인하세요.</p>

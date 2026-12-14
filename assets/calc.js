@@ -1908,6 +1908,62 @@
     return r;
   }
 
+  // ---------- 스트레스 DSR 대출 한도 ----------
+  // 근거: 금융위 2026-12-10 보도자료 표1·표2 (2026년 12월 현행과 2027년 상반기), 은행업감독규정 별표 6 제4호, 시행세칙 별표 18 표 3
+  // 스트레스 금리는 매년 6월·12월 은행연합회 고시로 바뀐다. 지방 2단계는 2027-06-30까지.
+  const DSR = {
+    limit: { bank: 0.4, nonbank: 0.5 }, freeTotal: 1e8, // 총대출 1억원 이하면 차주단위 DSR 미적용
+    stress: { capital: 3.0, local: 1.5 }, base: { capital: 1, local: 0.5 },
+    // [고정기간(변동주기) ÷ 만기 하한, 적용비율]
+    mixed: { capital: [[0.7, 0], [0.5, 0.4], [0.3, 0.6], [0, 0.8]], local: [[0.7, 0], [0.5, 0.2], [0.3, 0.4], [0, 0.6]] },
+    periodic: { capital: [[0.7, 0], [0.5, 0.2], [0.3, 0.3], [0, 0.4]], local: [[0.7, 0], [0.5, 0.1], [0.3, 0.2], [0, 0.3]] },
+    maxYears: { capital: 30, local: 40 }, creditYears: 5,
+    ltv: { reg: 0.4, metro: 0.7, local: 0.7 }, ltvFirst: { reg: 0.7, metro: 0.7, local: 0.8 }, firstCap: 6e8,
+    priceCap: [[15e8, 6e8], [25e8, 4e8], [Infinity, 2e8]], // 수도권·규제지역 주택구입목적
+  };
+  // region: 'reg'(규제지역) | 'metro'(수도권 비규제) | 'local'(그 밖의 지방), type: 'variable' | 'mixed' | 'periodic' | 'fixed'
+  // 가산할 스트레스 금리(%p) = 스트레스 금리 × 기본 적용비율 × 대출유형별 적용비율
+  function dsrStress(region, type, fixedYears, years) {
+    const z = region === 'local' ? 'local' : 'capital';
+    let typeRate = 1;
+    if (type === 'fixed') typeRate = 0;
+    else if (type !== 'variable' && fixedYears >= 5) typeRate = DSR[type][z].find((b) => fixedYears / years >= b[0] - 1e-9)[1];
+    return { stress: DSR.stress[z], base: DSR.base[z], typeRate, add: Math.round(DSR.stress[z] * DSR.base[z] * typeRate * 1e6) / 1e6 };
+  }
+  // 원리금균등으로 매달 1원씩 갚을 때 빌릴 수 있는 원금
+  function annuityFactor(ratePct, years) {
+    const r = ratePct / 1200, n = years * 12;
+    return r === 0 ? n : (1 - Math.pow(1 + r, -n)) / r;
+  }
+  // 신용대출 1년 원리금: 원금은 잔액(마이너스통장은 한도) ÷ 5년, 분할상환은 약정만기(5~10년), 이자는 잔액 × 금리
+  function dsrCredit(balance, ratePct, installmentYears) {
+    const y = installmentYears ? Math.min(10, Math.max(5, installmentYears)) : DSR.creditYears;
+    return balance / y + balance * ratePct / 100;
+  }
+  // o: { income, sector('bank'|'nonbank'), region, ratePct, years, type, fixedYears, credit, creditRate, creditYears, otherYear(그 밖의 대출 1년 원리금), want, price, first }
+  function dsrLimit(o) {
+    const limit = DSR.limit[o.sector || 'bank'], s = dsrStress(o.region, o.type, o.fixedYears || 0, o.years);
+    const creditYear = dsrCredit(o.credit || 0, o.creditRate || 0, o.creditYears), used = creditYear + (o.otherYear || 0);
+    const room = Math.max(0, o.income * limit - used);
+    const at = (add) => room / 12 * annuityFactor(o.ratePct + add, o.years);
+    const r = { limit, stress: s, creditYear, used, room, usedRatio: used / o.income, max: at(s.add), noStress: at(0) };
+    r.caps = [];
+    if (o.price) {
+      r.ltvRate = (o.first ? DSR.ltvFirst : DSR.ltv)[o.region];
+      r.caps.push(['ltv', o.price * r.ltvRate]);
+      if (o.region !== 'local') r.caps.push(['price', DSR.priceCap.find((b) => o.price <= b[0])[1]]);
+      else if (o.first) r.caps.push(['first', DSR.firstCap]);
+    }
+    r.final = r.max; r.by = 'dsr';
+    r.caps.forEach((c) => { if (c[1] < r.final) { r.final = c[1]; r.by = c[0]; } });
+    if (o.want) {
+      r.wantYear = o.want / annuityFactor(o.ratePct + s.add, o.years) * 12;
+      r.wantPay = o.want / annuityFactor(o.ratePct, o.years);
+      r.wantDsr = (used + r.wantYear) / o.income;
+    }
+    return r;
+  }
+
   global.Calc = {
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, MIN_WAGE, minWage, minWageNotes, loan, savings, age, bmi,
@@ -1938,6 +1994,7 @@
     FIN, highDividendTax, finIncomeGlobal, financialIncomeTax,
     HDEP, healthDepYears, healthDepIncome, healthDepPropBase, healthDependent,
     REGION, regionGrade, regionalHealth,
+    DSR, dsrStress, annuityFactor, dsrCredit, dsrLimit,
     comma, won, korean,
   };
 

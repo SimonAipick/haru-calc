@@ -992,6 +992,35 @@ eq('region 2027 ltc', rh({ business: 3000, propBase: 30000 }, '2027-01-01').ltc,
 eq('region grades', C.REGION.grades.length, 60);
 eq('region grades asc', C.REGION.grades.every(function (g, i, a) { return !i || (g[0] > a[i - 1][0] && g[1] > a[i - 1][1]); }), true);
 
+// 스트레스 DSR: 한도는 월별 상환표를 이분법으로 돌려 따로 구한 값과 비교 (금융위 2026-12-10 표1·표2)
+function ds(o) { return C.dsrLimit(Object.assign({ income: 6e7, region: 'metro', ratePct: 4.5, years: 30, type: 'variable' }, o)); }
+eq('dsr capital variable', ds({}).max, 286035254.64, 1); eq('dsr no stress', ds({}).noStress, 394722318.02, 1);
+eq('dsr local variable', ds({ region: 'local' }).max, 362185184.97, 1);
+eq('dsr capital mixed5', ds({ type: 'mixed', fixedYears: 5 }).max, 303674399.84, 1);
+eq('dsr capital periodic5', ds({ type: 'periodic', fixedYears: 5 }).max, 344589684.12, 1);
+var dc = ds({ type: 'periodic', fixedYears: 5, credit: 3e7, creditRate: 6 }); eq('dsr credit year', dc.creditYear, 7800000); eq('dsr credit max', dc.max, 232598036.78, 1);
+eq('dsr nonbank local 40y', ds({ income: 1e8, sector: 'nonbank', region: 'local', years: 40, type: 'periodic', fixedYears: 5 }).max, 897742319.58, 1);
+// 더하는 금리: 구간 경계(9·15·21년 ÷ 30년 = 30·50·70%), 5년 미만은 변동과 같음
+[['reg', 'variable', 0, 3], ['reg', 'mixed', 3, 3], ['reg', 'mixed', 5, 2.4], ['reg', 'mixed', 9, 1.8], ['reg', 'mixed', 15, 1.2], ['reg', 'mixed', 21, 0],
+  ['metro', 'periodic', 5, 1.2], ['metro', 'periodic', 9, 0.9], ['metro', 'periodic', 15, 0.6], ['metro', 'fixed', 0, 0],
+  ['local', 'variable', 0, 0.75], ['local', 'mixed', 5, 0.45], ['local', 'mixed', 9, 0.3], ['local', 'mixed', 15, 0.15], ['local', 'mixed', 21, 0],
+  ['local', 'periodic', 5, 0.225], ['local', 'periodic', 9, 0.15], ['local', 'periodic', 15, 0.075]].forEach(function (c) {
+  eq('dsr stress ' + c.join(' '), C.dsrStress(c[0], c[1], c[2], 30).add, c[3], 1e-9);
+});
+eq('dsr stress 5/10', C.dsrStress('reg', 'mixed', 5, 10).add, 1.2, 1e-9);
+// 분할상환 신용대출은 5~10년으로 나눔, 기존 원리금이 한도를 넘으면 0원
+eq('dsr credit 3y', C.dsrCredit(3e7, 0, 3), 6e6); eq('dsr credit 7y', C.dsrCredit(3.5e7, 0, 7), 5e6); eq('dsr credit 12y', C.dsrCredit(3e7, 0, 12), 3e6);
+eq('dsr full', ds({ otherYear: 2.5e7 }).final, 0);
+// LTV·집값별 한도: 15억 이하 6억, 15억 초과 4억, 25억 초과 2억, 생애최초 70%(수도권)·80%+6억(지방)
+eq('dsr reg ltv', ds({ region: 'reg', price: 6e8 }).final, 2.4e8); eq('dsr reg ltv by', ds({ region: 'reg', price: 6e8 }).by, 'ltv');
+eq('dsr reg first by', ds({ region: 'reg', price: 6e8, first: true }).by, 'dsr');
+eq('dsr cap 15', ds({ income: 3e8, price: 15e8 }).final, 6e8); eq('dsr cap 15+', ds({ income: 3e8, price: 15e8 + 1 }).final, 4e8);
+eq('dsr cap 25', ds({ income: 3e8, price: 25e8 }).final, 4e8); eq('dsr cap 25+', ds({ income: 3e8, price: 25e8 + 1 }).final, 2e8);
+eq('dsr local no cap', ds({ income: 3e8, region: 'local', price: 10e8 }).final, 7e8);
+eq('dsr local first', ds({ income: 3e8, region: 'local', price: 10e8, first: true }).final, 6e8);
+// 한도만큼 빌리면 DSR이 딱 40%
+eq('dsr roundtrip', ds({ want: ds({ credit: 2e7, creditRate: 5 }).max, credit: 2e7, creditRate: 5 }).wantDsr, 0.4, 1e-9);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
