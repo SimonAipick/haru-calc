@@ -90,11 +90,11 @@ UI.bind('f', 'out', function () {
   ];
   const capName = { ltv: 'LTV ' + Math.round((r.ltvRate || 0) * 100) + '% 한도', price: '집값별 주담대 한도', first: '생애최초 대출 한도' };
   r.caps.forEach((c) => rows.push([capName[c[0]], man(c[1])]));
-  if (r.max > 0) rows.push(['스트레스 금리가 없었다면 (DSR만)', man(r.noStress)]);
-  if (r.final > 0) rows.push(['한도까지 빌릴 때 첫해 월 상환액', Calc.won(r.final / Calc.annuityFactor(ratePct, years))]);
+  if (r.max > 0) rows.push(['스트레스 금리 없을 때', man(r.noStress)]);
+  if (r.final > 0) rows.push(['한도까지 빌리면 월 상환', Calc.won(r.final / Calc.annuityFactor(ratePct, years))]);
   if (want) {
     rows.push([Calc.korean(want) + '원을 빌리면 DSR', (r.wantDsr * 100).toFixed(1) + '% (' + (r.wantDsr <= r.limit + 1e-9 ? '기준 안' : '기준 ' + r.limit * 100 + '% 초과') + ')']);
-    rows.push([Calc.korean(want) + '원의 실제 월 상환액', Calc.won(r.wantPay)]);
+    rows.push([Calc.korean(want) + '원 월 상환액', Calc.won(r.wantPay)]);
   }
   const notes = [];
   if (!r.room) notes.push('이미 있는 대출의 원리금만으로 DSR 기준을 채워, 이 조건으로는 새 주택담보대출이 나오기 어렵습니다.');
