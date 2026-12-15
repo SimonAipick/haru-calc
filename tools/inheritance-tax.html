@@ -1,0 +1,137 @@
+<!--
+{"slug": "inheritance-tax", "title": "상속세 계산기", "category": "금융", "order": 14,
+ "short": "배우자·일괄공제 5억, 금융재산·동거주택 공제",
+ "description": "부모님이 돌아가셨을 때 내야 할 상속세를 계산합니다. 일괄공제 5억원과 기초·자녀·미성년자·65세 이상 공제 비교, 배우자 상속공제(최소 5억, 법정상속분·30억 한도), 금융재산 공제, 동거주택 공제, 장례비, 10년 안 사전증여 합산과 증여세액공제, 신고세액공제 3%, 신고기한까지 한 번에 보여 줍니다.",
+ "lead": "상속세는 돌아가신 분의 재산 전체에 매깁니다. 배우자가 있으면 보통 10억원, 자녀만 있으면 5억원까지는 세금이 없고, 그보다 많으면 공제 항목에 따라 세금이 크게 달라집니다."}
+-->
+<!-- 근거 (2026-12-15 law.go.kr 원문 확인):
+     상속세 및 증여세법 (법률 제21065호, 시행 2026. 1. 2.) https://www.law.go.kr/법령/상속세및증여세법
+       제8조 보험금, 제10조 퇴직금 등(유족연금 제외), 제13조 과세가액(10년·5년 사전증여 가산), 제14조 공과금·장례비용·채무, 제18조 기초공제 2억, 제19조 배우자 상속공제(5억~30억, 분할기한),
+       제20조 자녀·미성년자·65세 이상·장애인 공제, 제21조 일괄공제 5억(무신고 5억, 배우자 단독상속 제외), 제22조 금융재산 상속공제, 제23조의2 동거주택 상속공제,
+       제24조 공제 적용 한도, 제25조 과세표준·과세최저한 50만원, 제26조 세율, 제27조 세대생략 할증, 제28조 증여세액공제, 제67조 신고기한, 제69조① 신고세액공제 3%, 제70조 분납, 제71조 연부연납(상속 10년)
+     상속세 및 증여세법 시행령 (대통령령 제36741호, 시행 2026. 10. 1.) https://www.law.go.kr/법령/상속세및증여세법시행령 제9조② 장례비용
+     민법 (법률 제21454호, 시행 2026. 3. 17.) https://www.law.go.kr/법령/민법 제1009조 법정상속분
+     2026-12-02 국회 본회의에서 의결된 상증법 개정(상장주식 보충적 평가 2028-01-01 이후 상속분, 가업상속공제 업종·요건)은 이 계산기의 공제·세율과 관계없음
+     (시사위크 2026-12-03 https://www.sisaweek.com/news/articleView.html?idxno=239341 "달라지는 것은 세율이 아니라 주식의 평가 방식"). -->
+<form id="f" class="calc" novalidate>
+  <label>상속재산 총액 <small>부동산·예금·주식·사망보험금 등, 사망일 기준 시가</small><input class="money" id="estate" inputmode="numeric" placeholder="예: 1,500,000,000"></label>
+  <label>그중 예금·주식 등 금융재산 <small>선택, 대출 등 금융채무를 뺀 금액</small><input class="money" id="fin" inputmode="numeric" placeholder="없으면 비워 두세요"></label>
+  <label>돌아가신 분의 빚·공과금 <small>선택, 대출·임대보증금·미납 세금 등</small><input class="money" id="debts" inputmode="numeric" placeholder="없으면 비워 두세요"></label>
+  <label>장례비 <small>선택, 증빙이 없어도 500만원까지 인정</small><input class="money" id="funeral" inputmode="numeric" placeholder="비워 두면 500만원"></label>
+  <label>봉안시설·자연장지 비용 <small>선택, 500만원 한도</small><input class="money" id="columbarium" inputmode="numeric" placeholder="없으면 비워 두세요"></label>
+  <label class="check"><input type="checkbox" id="spouse" checked> 배우자가 살아 계심</label>
+  <label>배우자가 실제로 받을 금액 <small>선택, 빚을 뺀 순액. 비우면 법정상속분만큼 받는다고 봅니다</small><input class="money" id="spouseActual" inputmode="numeric" placeholder="비우면 법정상속분"></label>
+  <label>자녀 수 <small>태아 포함</small><input id="children" inputmode="numeric" value="2"></label>
+  <label>미성년 자녀·동거가족의 나이 <small>선택, 만 나이를 쉼표로 (예: 10, 15)</small><input id="minors" placeholder="없으면 비워 두세요"></label>
+  <label>65세 이상 상속인·동거가족 수 <small>선택, 배우자는 빼고</small><input id="elders" inputmode="numeric" placeholder="0"></label>
+  <label>자녀가 없을 때 상속인이 되는 부모 수 <small>선택, 돌아가신 분의 부모</small><input id="parents" inputmode="numeric" placeholder="0"></label>
+  <label>동거주택 상속공제 대상 주택 <small>선택, 10년 이상 함께 산 1세대 1주택을 무주택 자녀가 받을 때. 담보 빚을 뺀 금액</small><input class="money" id="house" inputmode="numeric" placeholder="해당 없으면 비워 두세요"></label>
+  <label>10년 안에 상속인에게 준 재산 <small>선택, 5년 안에 다른 사람에게 준 재산도 포함</small><input class="money" id="prior" inputmode="numeric" placeholder="없으면 비워 두세요"></label>
+  <label>그 증여 때 받은 증여재산공제 <small>선택, 예: 성년 자녀 5천만원</small><input class="money" id="priorGiftDed" inputmode="numeric" placeholder="없으면 비워 두세요"></label>
+  <label>그 증여의 증여세 산출세액 <small>선택</small><input class="money" id="priorGiftTax" inputmode="numeric" placeholder="없으면 비워 두세요"></label>
+  <label class="check"><input type="checkbox" id="filed" checked> 기한 안에 신고함</label>
+  <label class="check"><input type="checkbox" id="abroad"> 돌아가신 분이나 상속인이 외국에 주소를 둠</label>
+  <label>돌아가신 날 <small>신고기한 계산용</small><input type="date" id="deathDate"></label>
+  <button type="submit">상속세 계산하기</button>
+</form>
+<div id="out" class="result" aria-live="polite"></div>
+<script>
+UI.today('deathDate');
+UI.bind('f', 'out', function () {
+  const estate = UI.num('estate');
+  if (!estate) return null;
+  const int = (id) => Math.max(0, parseInt(UI.val(id), 10) || 0);
+  const minorAges = UI.val('minors').split(/[,\s]+/).filter(Boolean).map(Number).filter((a) => isFinite(a));
+  const spouse = document.getElementById('spouse').checked, filed = document.getElementById('filed').checked;
+  const sa = UI.val('spouseActual');
+  const r = Calc.inheritanceTax({ estate, fin: UI.num('fin'), debts: UI.num('debts'), funeral: UI.num('funeral'), columbarium: UI.num('columbarium'),
+    spouse, spouseActual: sa ? UI.num('spouseActual') : null, children: int('children'), minorAges, elders: int('elders'), parents: int('parents'),
+    house: UI.num('house'), priorHeirs: UI.num('prior'), priorGiftDed: UI.num('priorGiftDed'), priorGiftTax: UI.num('priorGiftTax'), filed });
+  const rows = [['상속재산', Calc.won(r.estate)]];
+  if (r.debts) rows.push(['빚·공과금', '− ' + Calc.won(r.debts)]);
+  rows.push(['장례비', '− ' + Calc.won(r.funeralDed)]);
+  if (r.prior) rows.push(['사전증여 합산', '+ ' + Calc.won(r.prior)]);
+  rows.push(['상속세 과세가액', Calc.won(r.taxable)]);
+  rows.push([r.spouseOnly ? '기초·인적공제 (배우자 단독상속)' : r.lumpUsed ? '일괄공제' : '기초공제 + 인적공제', '− ' + Calc.won(r.personal)]);
+  if (r.spouseDed) rows.push(['배우자 상속공제', '− ' + Calc.won(r.spouseDed)]);
+  if (r.finDed) rows.push(['금융재산 상속공제', '− ' + Calc.won(r.finDed)]);
+  if (r.houseDed) rows.push(['동거주택 상속공제', '− ' + Calc.won(r.houseDed)]);
+  if (r.capped) rows.push(['공제 한도 적용 (사전증여 때문에 줄어듦)', '공제 합계 ' + Calc.won(r.deduction)]);
+  rows.push(['과세표준', Calc.won(r.base)]);
+  if (r.base > 0) rows.push(['산출세액 (' + Math.round(r.rate * 100) + '%' + (r.quick ? ', 누진공제 ' + Calc.won(r.quick) : '') + ')', Calc.won(r.calc)]);
+  if (r.giftCredit) rows.push(['이미 낸 증여세 공제', '− ' + Calc.won(r.giftCredit)]);
+  if (r.reportCredit) rows.push(['기한 안 신고 공제 (3%)', '− ' + Calc.won(r.reportCredit)]);
+  const notes = [];
+  if (!r.spouseOnly) notes.push(r.lumpUsed ? '기초공제와 인적공제를 합친 ' + Calc.won(r.itemized) + '보다 일괄공제 5억원이 커서 일괄공제를 적용했습니다.' + (filed ? '' : ' 기한 안에 신고하지 않으면 일괄공제 5억원만 받습니다.')
+    : '기초공제 2억원과 인적공제를 합친 금액(' + Calc.won(r.itemized) + ')이 일괄공제 5억원보다 커서 이쪽을 적용했습니다.');
+  if (spouse) {
+    notes.push('배우자 법정상속분은 ' + (Math.round(r.share * 1000) / 10) + '%이고, 배우자 공제 한도는 ' + Calc.won(r.spouseLimit) + '입니다. 배우자가 받는 금액이 5억원보다 적거나 없어도 5억원은 공제합니다.');
+    if (r.spouseDed > 5e8) notes.push('5억원을 넘는 배우자 공제는 신고기한 다음 날부터 9개월 안에 배우자 몫을 실제로 나누고(등기·명의개서) 신고해야 받습니다.');
+  }
+  if (r.payable === 0 && r.estate > 0) notes.push('낼 상속세는 없지만, 상속 부동산을 나중에 팔 때 신고한 평가액이 취득가액이 되므로 감정평가를 받아 신고해 두는 것이 유리할 수 있습니다.');
+  if (r.payable > 0 && filed) notes.push('기한 안에 신고하지 않으면 3% 공제가 없어지고, 무신고 가산세(20%)와 하루 0.022%의 납부지연 가산세가 붙습니다.');
+  if (r.splitAmount) notes.push(Calc.won(r.splitAmount) + '까지는 납부기한 뒤 2개월 안에 나눠 낼 수 있습니다.');
+  if (r.installment) notes.push('납부할 세액이 2천만원을 넘어 담보를 제공하고 최장 10년 연부연납을 신청할 수 있습니다.');
+  const d = UI.date('deathDate');
+  if (d) notes.push('신고·납부 기한은 ' + Calc.fmtDate(Calc.inheritDeadline(d, document.getElementById('abroad').checked)) + '입니다. 이 날이 주말이나 공휴일이면 다음 평일까지입니다.');
+  notes.push('손주 등 자녀가 아닌 직계비속이 받는 몫의 할증(30%·40%), 장애인 공제, 가업·영농상속공제, 감정평가 수수료 공제, 재산 평가 방법은 반영하지 않은 예상액입니다.');
+  return UI.result(['기한 안에 신고하면 낼 상속세', Calc.won(r.payable)], rows, notes);
+});
+</script>
+<!-- guide -->
+<h2>상속세는 이렇게 계산합니다</h2>
+<p>상속세는 돌아가신 분(피상속인)이 남긴 재산 전체에 한 번 매기고, 상속인들이 각자 받은 비율만큼 나눠 냅니다. 받는 사람마다 따로 계산하는 증여세와 다른 점입니다.</p>
+<p class="formula">과세표준 = 상속재산 − 빚·공과금 − 장례비 + 사전증여 − 상속공제<br>납부세액 = 과세표준 × 세율 − 누진공제 − 이미 낸 증여세 − 신고세액공제 3%</p>
+
+<h2>상속공제 한눈에 보기</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>공제</th><th>금액</th></tr></thead>
+  <tbody>
+    <tr><td>일괄공제</td><td>5억원 (기초공제 2억원 + 인적공제 합계가 더 크면 그 금액)</td></tr>
+    <tr><td>기초공제</td><td>2억원</td></tr>
+    <tr><td>자녀공제</td><td>1명당 5천만원 (태아 포함)</td></tr>
+    <tr><td>미성년자공제</td><td>1천만원 × 19세가 될 때까지 남은 연수 (자녀공제와 중복)</td></tr>
+    <tr><td>연로자공제</td><td>65세 이상 1명당 5천만원 (배우자 제외)</td></tr>
+    <tr><td>배우자 상속공제</td><td>실제 받은 금액 (최소 5억원, 법정상속분·30억원 한도)</td></tr>
+    <tr><td>금융재산 상속공제</td><td>순금융재산 2천만원 이하 전액, 넘으면 20%(최소 2천만원), 2억원 한도</td></tr>
+    <tr><td>동거주택 상속공제</td><td>주택가액(담보 빚 차감)의 100%, 6억원 한도</td></tr>
+  </tbody>
+</table>
+</div>
+<p>그래서 흔히 <strong>자녀만 있으면 5억원, 배우자도 있으면 10억원</strong>(일괄 5억 + 배우자 최소 5억)까지는 상속세가 없다고 말합니다. 여기에 금융재산 공제와 장례비가 더해지면 조금 더 늘어납니다. 다만 공제는 상속세 과세가액을 넘을 수 없고, 10년 안에 자녀에게 미리 증여한 재산이 많으면 그만큼 공제 한도가 줄어듭니다.</p>
+
+<h2>상속세 세율</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>과세표준</th><th>세율</th><th>누진공제</th></tr></thead>
+  <tbody>
+    <tr><td>1억원 이하</td><td>10%</td><td>없음</td></tr>
+    <tr><td>1억원 초과 5억원 이하</td><td>20%</td><td>1천만원</td></tr>
+    <tr><td>5억원 초과 10억원 이하</td><td>30%</td><td>6천만원</td></tr>
+    <tr><td>10억원 초과 30억원 이하</td><td>40%</td><td>1억 6천만원</td></tr>
+    <tr><td>30억원 초과</td><td>50%</td><td>4억 6천만원</td></tr>
+  </tbody>
+</table>
+</div>
+<p>과세표준이 50만원 미만이면 세금을 매기지 않습니다. 2026년 12월 국회를 통과한 상속세 및 증여세법 개정은 2028년부터 상장주식 평가 방법과 가업상속공제 요건을 바꾸는 내용이라 위 공제와 세율은 그대로입니다.</p>
+
+<h2>예시: 자녀 2명이 10억원짜리 집을 상속받은 경우</h2>
+<p>빚 1억원, 장례비 800만원이 있으면 과세가액은 8억 9,200만원입니다. 일괄공제 5억원을 빼면 과세표준 3억 9,200만원, 세율 20%에 누진공제 1천만원을 빼 산출세액은 6,840만원입니다. 기한 안에 신고하면 3%를 빼고 <strong>6,634만 8천원</strong>을 냅니다.</p>
+
+<h2>예시: 배우자와 자녀 1명, 재산 40억원을 배우자가 모두 받는 경우</h2>
+<p>배우자 법정상속분은 자녀의 1.5배라 3/5입니다. 배우자 공제 한도는 40억원 × 3/5 = 24억원이라, 배우자가 40억원을 모두 받아도 24억원만 공제됩니다. 일괄공제 5억원과 장례비 500만원을 빼면 과세표준 10억 9,500만원, 산출세액 2억 7,800만원, 신고하면 <strong>2억 6,966만원</strong>입니다.</p>
+
+<h2>자주 묻는 질문</h2>
+<h3>신고는 언제까지 하나요?</h3>
+<p>돌아가신 날이 속하는 달의 말일부터 6개월 안입니다. 12월 15일에 돌아가셨다면 다음 해 6월 30일까지입니다. 돌아가신 분이나 상속인이 외국에 주소를 두었다면 9개월입니다.</p>
+<h3>장례비는 영수증이 없어도 빼 주나요?</h3>
+<p>장례비는 500만원보다 적게 들었거나 증빙이 없어도 500만원을 빼 줍니다. 증빙이 있으면 1천만원까지, 봉안시설이나 자연장지 비용은 따로 500만원까지 더 뺍니다.</p>
+<h3>배우자가 하나도 안 받으면 배우자 공제가 없나요?</h3>
+<p>배우자가 실제로 받은 금액이 없거나 5억원보다 적어도 5억원은 공제합니다. 5억원보다 많이 공제받으려면 배우자가 실제로 받아야 하고, 신고기한 다음 날부터 9개월 안에 등기나 명의개서까지 마쳐야 합니다.</p>
+<h3>미리 증여한 재산도 합치나요?</h3>
+<p>돌아가시기 전 10년 안에 상속인(자녀·배우자 등)에게 준 재산, 5년 안에 그 밖의 사람에게 준 재산은 상속재산에 다시 더합니다. 그때 낸 증여세는 정해진 한도 안에서 빼 줍니다. 상속세 과세가액이 5억원을 넘으면 미리 준 재산(증여재산공제를 뺀 금액)만큼 상속공제 한도가 줄어듭니다.</p>
+<h3>사망보험금도 상속재산인가요?</h3>
+<p>돌아가신 분이 보험료를 낸 생명보험의 사망보험금은 상속재산으로 봅니다. 사망으로 받는 퇴직금·퇴직수당도 상속재산에 넣습니다. 다만 국민연금 유족연금·사망 반환일시금, 공무원·군인·사학연금의 유족연금, 산재 유족보상금 등은 상속재산이 아닙니다.</p>
+<h3>함께 보면 좋은 계산기</h3>
+<p>살아 계실 때 재산을 나눠 주는 경우와 비교하려면 <a href="../gift-tax/">증여세 계산기</a>, 상속받은 집을 팔 계획이라면 <a href="../capital-gains-tax/">주택 양도소득세 계산기</a>, 집을 사는 쪽은 <a href="../acquisition-tax/">주택 취득세 계산기</a>를 함께 보세요.</p>

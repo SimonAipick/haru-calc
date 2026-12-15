@@ -1410,6 +1410,63 @@
   // 신고기한: 증여받은 날이 속하는 달의 말일부터 3개월
   function giftDeadline(d) { return new Date(d.getFullYear(), d.getMonth() + 4, 0); }
 
+  // ---------- 상속세 ----------
+  // law.go.kr 2026-12-15 확인: 상속세 및 증여세법(법률 제21065호, 시행 2026. 1. 2.) 제13조(과세가액: 상속재산 − 제14조 + 10년 안 상속인 증여 + 5년 안 그 밖의 사람 증여),
+  //   제14조(공과금·장례비용·채무), 제18조(기초공제 2억), 제19조(배우자공제: 실제 상속액과 [(상속재산 − 공과금·채무 + 상속인 사전증여) × 법정상속분 − 배우자 사전증여 과세표준]·30억 중 작은 금액, 최소 5억),
+  //   제20조(자녀 1명 5천만, 미성년자 1천만 × 19세까지 연수(1년 미만은 1년), 65세 이상 5천만, 중복 합산), 제21조(일괄공제 5억과 큰 금액, 무신고 5억, 배우자 단독상속은 일괄공제 없음),
+  //   제22조(순금융재산 2천만 이하 전액, 초과 20%·최소 2천만, 2억 한도), 제23조의2(동거주택 100%, 6억 한도), 제24조(공제 한도: 과세가액 5억 초과 시 가산한 증여재산(증여재산공제 뺀 금액) 차감),
+  //   제25조②(과세표준 50만원 미만 부과 안 함), 제26조(세율, 증여세와 같은 표), 제28조(증여세액공제: 과세가액 5억 이하면 없음, 산출세액 × 증여 과세표준 비율 한도), 제67조(달 말일부터 6개월, 외국 9개월), 제69조①(신고세액공제 3%).
+  //   시행령(대통령령 제36741호, 시행 2026. 10. 1.) 제9조②(장례비 500만 미만은 500만, 1천만 한도 + 봉안시설·자연장지 500만 한도). 민법 제1009조(배우자는 자녀·직계존속 상속분의 5할 가산).
+  const INHERIT = { basic: 20000 * MAN, child: 5000 * MAN, minorPerYear: 1000 * MAN, elder: 5000 * MAN, lump: 50000 * MAN, spouseMin: 50000 * MAN, spouseMax: 300000 * MAN,
+    funeralMin: 500 * MAN, funeralMax: 1000 * MAN, columbariumMax: 500 * MAN, finAll: 2000 * MAN, finRate: 0.2, finMax: 20000 * MAN, houseMax: 60000 * MAN,
+    priorLimitOver: 50000 * MAN, minBase: 50 * MAN, reportRate: 0.03 };
+  // o: { estate(상속재산 총액), debts(공과금·채무), funeral, columbarium, fin(순금융재산), priorHeirs(10년 안 상속인 증여), priorOthers(5년 안 그 밖의 사람 증여),
+  //      priorGiftDed(그 증여 때 받은 증여재산공제 합계), priorGiftTax(그 증여의 증여세 산출세액), spouse(bool), spouseActual(배우자가 실제 받는 순액, 없으면 법정상속분),
+  //      spousePriorBase(10년 안 배우자 증여 과세표준), children, minorAges[], elders(65세 이상 상속인·동거가족, 배우자 제외), parents(자녀가 없을 때 상속인이 되는 부모 수), house(동거주택 순액), filed(기한 안 신고) }
+  function inheritanceTax(o) {
+    const estate = Math.max(0, o.estate || 0), debts = Math.max(0, o.debts || 0);
+    const funeralDed = Math.min(INHERIT.funeralMax, Math.max(INHERIT.funeralMin, o.funeral || 0)) + Math.min(INHERIT.columbariumMax, Math.max(0, o.columbarium || 0));
+    const netEstate = Math.max(0, estate - debts - funeralDed);
+    const priorHeirs = Math.max(0, o.priorHeirs || 0), priorOthers = Math.max(0, o.priorOthers || 0), prior = priorHeirs + priorOthers;
+    const taxable = netEstate + prior;
+    const children = Math.max(0, Math.floor(o.children || 0)), minors = (o.minorAges || []).filter((a) => a >= 0 && a < 19);
+    const elders = Math.max(0, Math.floor(o.elders || 0)), filed = o.filed !== false, spouse = !!o.spouse;
+    const minorDed = minors.reduce((s, a) => s + INHERIT.minorPerYear * Math.max(1, Math.ceil(19 - a)), 0);
+    const itemized = INHERIT.basic + INHERIT.child * children + minorDed + INHERIT.elder * elders;
+    const others = children > 0 ? 0 : Math.max(0, Math.floor(o.parents || 0));
+    const spouseOnly = spouse && children === 0 && others === 0;
+    const lumpUsed = spouseOnly ? false : (!filed || INHERIT.lump > itemized);
+    const personal = spouseOnly ? itemized : (filed ? Math.max(itemized, INHERIT.lump) : INHERIT.lump);
+    // 배우자 법정상속분
+    const share = !spouse ? 0 : spouseOnly ? 1 : 1.5 / (1.5 + (children > 0 ? children : others));
+    const shareBase = Math.max(0, estate - debts + priorHeirs);
+    const spouseLimit = spouse ? Math.max(0, Math.min(INHERIT.spouseMax, Math.floor(shareBase * share) - Math.max(0, o.spousePriorBase || 0))) : 0;
+    const spouseActual = spouse ? (o.spouseActual == null || o.spouseActual === '' ? Math.floor(Math.max(0, estate - debts) * share) : Math.max(0, o.spouseActual)) : 0;
+    const spouseDed = spouse ? Math.max(INHERIT.spouseMin, Math.min(spouseActual, spouseLimit)) : 0;
+    const fin = Math.max(0, o.fin || 0);
+    const finDed = fin <= INHERIT.finAll ? fin : Math.min(INHERIT.finMax, Math.max(INHERIT.finAll, Math.floor(fin * INHERIT.finRate)));
+    const houseDed = Math.min(INHERIT.houseMax, Math.max(0, o.house || 0));
+    const sum = personal + spouseDed + finDed + houseDed;
+    const priorAddBack = taxable > INHERIT.priorLimitOver ? Math.max(0, prior - Math.max(0, o.priorGiftDed || 0)) : 0;
+    const dedLimit = Math.max(0, taxable - priorAddBack);
+    const deduction = Math.min(sum, dedLimit);
+    const rawBase = Math.max(0, taxable - deduction);
+    const belowMin = rawBase > 0 && rawBase < INHERIT.minBase, base = belowMin ? 0 : rawBase;
+    const r = giftRate(base), calc = r.tax;
+    const priorBase = Math.max(0, prior - Math.max(0, o.priorGiftDed || 0));
+    const creditCap = taxable > INHERIT.priorLimitOver && base > 0 ? Math.floor(calc * Math.min(priorBase, base) / base) : 0;
+    const giftCredit = Math.min(Math.max(0, o.priorGiftTax || 0), creditCap);
+    const beforeReport = Math.max(0, calc - giftCredit);
+    const reportCredit = filed ? Math.floor(beforeReport * INHERIT.reportRate) : 0;
+    const payable = trunc10(beforeReport - reportCredit);
+    return { estate, debts, funeralDed, netEstate, prior, taxable, itemized, minorDed, personal, lumpUsed, spouseOnly, share, spouseLimit, spouseActual, spouseDed,
+      finDed, houseDed, sum, dedLimit, deduction, capped: sum > dedLimit, base, belowMin, rate: r.rate, quick: r.quick, calc, giftCredit, beforeReport, reportCredit, payable,
+      splitAmount: payable > GIFT.splitMin ? (payable <= 2 * GIFT.splitMin ? payable - GIFT.splitMin : Math.floor(payable / 2)) : 0, installment: payable > GIFT.installmentMin,
+      effective: estate > 0 ? payable / estate : 0 };
+  }
+  // 신고기한: 사망한 달의 말일부터 6개월 (상속인·피상속인이 외국에 주소를 두면 9개월)
+  function inheritDeadline(d, abroad) { return new Date(d.getFullYear(), d.getMonth() + (abroad ? 10 : 7), 0); }
+
   // ---------- 부가가치세 (개인사업자 확정신고) ----------
   // law.go.kr 2026-11-25 확인: 부가가치세법(법률 제21065호, 시행 2026. 1. 2.) 제30조(10%), 제37조(매출세액 − 매입세액, 넘으면 환급),
   //   제46조①(신용카드매출전표·현금영수증 발급액 1.3%, 연 1천만원 — 2026-12-31까지, 그 뒤 1%·500만원. 대상: 시행령 제73조①② 업종(소매·음식·숙박·
@@ -1984,7 +2041,7 @@
     RENT, rentRate, rentYearAmount, rentCredit, rentCouple,
     HOUSING, housingDeduction, housingSubRoom,
     FSTOCK, foreignTrade, foreignStockTax, foreignStockPlan,
-    GIFT, giftRate, giftTax, giftDeadline,
+    GIFT, giftRate, giftTax, giftDeadline, INHERIT, inheritanceTax, inheritDeadline,
     VAT, vatCardRule, vatDeadline, simpleVat, generalVat,
     OVERTIME, hourlyFromMonthly, hm, shiftHours, overtimeDay, overtimeMonth, unusedLeavePay, leavePromotion,
     ACQ, acqRate, acqTax,

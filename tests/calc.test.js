@@ -1021,6 +1021,42 @@ eq('dsr local first', ds({ income: 3e8, region: 'local', price: 10e8, first: tru
 // 한도만큼 빌리면 DSR이 딱 40%
 eq('dsr roundtrip', ds({ want: ds({ credit: 2e7, creditRate: 5 }).max, credit: 2e7, creditRate: 5 }).wantDsr, 0.4, 1e-9);
 
+// 상속세 (손 계산, 상증법 제13·14·18~26·28·69조, 시행령 제9조)
+var ih = C.inheritanceTax;
+// 배우자 + 자녀 2, 10억(예금 2억): 장례 500만, 배우자 법정분 3/7 = 4.29억 → 최소 5억, 일괄 5억, 금융 4천만 → 과세가액 9.95억 전부 공제
+var i1 = ih({ estate: 1e9, fin: 2e8, spouse: true, children: 2 });
+eq('ih1 taxable', i1.taxable, 995000000); eq('ih1 spouse', i1.spouseDed, 5e8); eq('ih1 fin', i1.finDed, 4e7); eq('ih1 pay', i1.payable, 0);
+// 자녀 2, 10억, 채무 1억, 장례 800만: 과세가액 8.92억 − 일괄 5억 = 3.92억 → 6,840만 − 3% 205.2만
+var i2 = ih({ estate: 1e9, debts: 1e8, funeral: 8e6, children: 2 });
+eq('ih2 base', i2.base, 392000000); eq('ih2 calc', i2.calc, 68400000); eq('ih2 pay', i2.payable, 66348000);
+// 배우자 + 자녀 1, 40억을 배우자가 모두 받음: 한도 40억 × 3/5 = 24억, 과세표준 39.95 − 29 = 10.95억 → 2.78억 − 3%
+var i3 = ih({ estate: 4e9, spouse: true, spouseActual: 4e9, children: 1 });
+eq('ih3 spouse', i3.spouseDed, 2.4e9); eq('ih3 base', i3.base, 1095000000); eq('ih3 calc', i3.calc, 278000000); eq('ih3 pay', i3.payable, 269660000);
+// 미성년 자녀 1명(10세), 7억, 금융 1,500만: 인적 2억+5천+9천 < 일괄 5억, 금융 전액 → 과세표준 1.8억 → 2,600만 − 78만
+var i4 = ih({ estate: 7e8, fin: 1.5e7, children: 1, minorAges: [10] });
+eq('ih4 minor', i4.minorDed, 9e7); eq('ih4 base', i4.base, 1.8e8); eq('ih4 pay', i4.payable, 25220000);
+// 자녀 4명 중 2명 5세: 2억 + 2억 + 1.4억×2 = 6.8억 > 5억. 신고하면 6.8억, 무신고면 5억·신고공제 없음
+var i5 = ih({ estate: 1e9, children: 4, minorAges: [5, 5] });
+eq('ih5 personal', i5.personal, 6.8e8); eq('ih5 pay', i5.payable, 51410000);
+var i5n = ih({ estate: 1e9, children: 4, minorAges: [5, 5], filed: false });
+eq('ih5n personal', i5n.personal, 5e8); eq('ih5n pay', i5n.payable, 89000000);
+// 사전증여 3억(공제 5천, 증여세 4천만) + 8억: 과세가액 10.95억, 공제 한도 8.45억(일괄 5억은 그 안), 과세표준 5.95억 → 1.185억, 증여세액공제 4천만, 3%
+var i6 = ih({ estate: 8e8, children: 1, priorHeirs: 3e8, priorGiftDed: 5e7, priorGiftTax: 4e7 });
+eq('ih6 taxable', i6.taxable, 1095000000); eq('ih6 limit', i6.dedLimit, 845000000); eq('ih6 calc', i6.calc, 118500000); eq('ih6 credit', i6.giftCredit, 4e7); eq('ih6 pay', i6.payable, 76145000);
+// 공제 한도(제24조)가 걸리는 경우: 2억 + 사전증여 6억(공제 5천) → 한도 2.45억, 과세표준 5.5억
+var i7 = ih({ estate: 2e8, children: 1, priorHeirs: 6e8, priorGiftDed: 5e7, priorGiftTax: 1.05e8 });
+eq('ih7 ded', i7.deduction, 245000000); eq('ih7 calc', i7.calc, 105000000); eq('ih7 pay', i7.payable, 0); eq('ih7 capped', i7.capped, true);
+// 배우자 단독 상속(자녀·부모 없음): 일괄공제 없이 기초 2억 + 배우자공제
+var i8 = ih({ estate: 1.2e9, spouse: true });
+eq('ih8 personal', i8.personal, 2e8); eq('ih8 spouse', i8.spouseDed, 1.2e9); eq('ih8 pay', i8.payable, 0);
+// 금융재산 공제: 1억 → 2천만(20%가 2천만), 15억 → 2억 한도
+eq('ih fin 1e8', ih({ estate: 1e8, fin: 1e8, children: 1 }).finDed, 2e7); eq('ih fin cap', ih({ estate: 2e9, fin: 1.5e9, children: 1 }).finDed, 2e8);
+// 장례비: 200만 → 500만, 1,500만 → 1천만, 봉안 700만 → 500만
+eq('ih funeral', ih({ estate: 1e9, funeral: 2e6 }).funeralDed, 5e6); eq('ih funeral2', ih({ estate: 1e9, funeral: 1.5e7, columbarium: 7e6 }).funeralDed, 1.5e7);
+// 신고기한: 2026-12-15 사망 → 2027-06-30, 외국 주소 → 2027-09-30
+eq('ih deadline', C.fmtDate(C.inheritDeadline(D('2026-12-15'))), C.fmtDate(D('2027-06-30')));
+eq('ih deadline abroad', C.fmtDate(C.inheritDeadline(D('2026-12-15'), true)), C.fmtDate(D('2027-09-30')));
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
