@@ -56,7 +56,8 @@ UI.bind('f', 'out', function () {
   if (r.spouseDed) rows.push(['배우자 상속공제', '− ' + Calc.won(r.spouseDed)]);
   if (r.finDed) rows.push(['금융재산 상속공제', '− ' + Calc.won(r.finDed)]);
   if (r.houseDed) rows.push(['동거주택 상속공제', '− ' + Calc.won(r.houseDed)]);
-  if (r.capped) rows.push(['공제 한도 적용 (사전증여 때문에 줄어듦)', '공제 합계 ' + Calc.won(r.deduction)]);
+  if (r.capped && r.dedLimit < r.taxable) rows.push(['공제 한도 적용 (사전증여만큼 줄어듦)', '공제 합계 ' + Calc.won(r.deduction)]);
+  else if (r.capped) rows.push(['공제 합계 (과세가액까지만 적용)', Calc.won(r.deduction)]);
   rows.push(['과세표준', Calc.won(r.base)]);
   if (r.base > 0) rows.push(['산출세액 (' + Math.round(r.rate * 100) + '%' + (r.quick ? ', 누진공제 ' + Calc.won(r.quick) : '') + ')', Calc.won(r.calc)]);
   if (r.giftCredit) rows.push(['이미 낸 증여세 공제', '− ' + Calc.won(r.giftCredit)]);
