@@ -88,10 +88,10 @@
     rows.push(['연간 총소득', Calc.won(r.total) + ' / 근로장려금 기준 ' + Calc.won(r.limit) + ' 미만' + (r.kids ? ', 자녀장려금 7,000만원 미만' : '')]);
     rows.push(['재산 합계', Calc.won(r.assets) + (r.assetOk ? (r.half ? ' (1.7억원 이상이라 50%만 지급)' : ' (감액 없음)') : ' (2.4억원 이상이라 대상 아님)')]);
     const segText = { up: '점증 구간', flat: '최대액 구간', down: '점감 구간', none: '' };
-    if (r.eitc > 0) rows.push(['근로장려금', '<strong>' + Calc.won(r.eitc) + '</strong>' + (r.eitcMin ? ' (최소 지급액)' : ' (' + segText[r.seg] + ', 산정식 ' + Calc.won(r.eitcRaw) + (r.factor < 1 ? ' × ' + Math.round(r.factor * 1000) / 10 + '%' : '') + ')')]);
+    if (r.eitc > 0) rows.push(['근로장려금', '<strong>' + Calc.won(r.eitc) + '</strong>' + (r.eitcMin ? ' (최소 지급액)' : ' (' + segText[r.seg] + ', 산정식 ' + Calc.won(Math.floor(r.eitcRaw + 1e-6)) + (r.factor < 1 ? ' × ' + Math.round(r.factor * 1000) / 10 + '%' : '') + ')')]);
     else rows.push(['근로장려금', '없음 (' + (r.eitcWhy === 'income' ? '총소득이 ' + Calc.won(r.limit) + ' 이상' : WHY[r.eitcWhy]) + ')']);
     if (r.kids > 0) {
-      if (r.ctc > 0) rows.push(['자녀장려금', '<strong>' + Calc.won(r.ctc) + '</strong> (자녀 ' + r.kids + '명, 산정식 ' + Calc.won(r.ctcRaw) + (r.factor < 1 ? ' × ' + Math.round(r.factor * 1000) / 10 + '%' : '') + (r.childCredit ? ' − 자녀세액공제 ' + Calc.won(r.childCredit) : '') + (r.ctcMin ? ', 최소 3만원' : '') + ')']);
+      if (r.ctc > 0) rows.push(['자녀장려금', '<strong>' + Calc.won(r.ctc) + '</strong> (자녀 ' + r.kids + '명, 산정식 ' + Calc.won(Math.floor(r.ctcRaw + 1e-6)) + (r.factor < 1 ? ' × ' + Math.round(r.factor * 1000) / 10 + '%' : '') + (r.childCredit ? ' − 자녀세액공제 ' + Calc.won(r.childCredit) : '') + (r.ctcMin ? ', 최소 3만원' : '') + ')']);
       else rows.push(['자녀장려금', '없음 (' + (r.ctcWhy === 'income' ? '총소득 7,000만원 이상' : WHY[r.ctcWhy]) + ')']);
     }
     const head = r.sum > 0 ? ['예상 장려금 합계', Calc.won(r.sum)] : ['장려금 대상 아님', r.eitcWhy === 'income' && (!r.kids || r.ctcWhy === 'income') ? '총소득 기준 초과' : r.eitcWhy === 'asset' ? '재산 기준 초과' : '받을 금액 없음'];
