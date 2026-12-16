@@ -1057,6 +1057,47 @@ eq('ih funeral', ih({ estate: 1e9, funeral: 2e6 }).funeralDed, 5e6); eq('ih fune
 eq('ih deadline', C.fmtDate(C.inheritDeadline(D('2026-12-15'))), C.fmtDate(D('2027-06-30')));
 eq('ih deadline abroad', C.fmtDate(C.inheritDeadline(D('2026-12-15'), true)), C.fmtDate(D('2027-09-30')));
 
+// 근로·자녀장려금 (조특법 제100조의5①·제100조의29① 산정식, 손 계산)
+var et = C.eitc;
+eq('eitc single flat', et({ me: { wage: 6e6 }, assets: 1e8 }).eitc, 1650000);
+eq('eitc single up', et({ me: { wage: 3e6 } }).eitc, 1237500);
+// 165만 − 600만 × 165/1300 = 888,461.5
+eq('eitc single down', et({ me: { wage: 1.5e7 } }).eitc, 888461);
+eq('eitc single type', et({ me: { wage: 1.5e7 } }).type, 'single');
+// 홑벌이(배우자 소득 없음, 자녀 2): 285만 − 600만 × 285/1800 = 190만, 자녀 2 × 100만
+var e4 = et({ me: { wage: 2e7 }, married: true, spouse: {}, kids: 2 });
+eq('eitc one type', e4.type, 'one'); eq('eitc one', e4.eitc, 1900000); eq('ctc one', e4.ctc, 2000000); eq('eitc sum', e4.sum, 3900000);
+// 맞벌이 2,000만 + 1,000만, 자녀 1, 재산 2억(50%): (330만 − 1300만 × 330/2700) × 0.5 = 855,555, 자녀 (100만 − 500만 × 50/4500) × 0.5 = 472,222
+var e5 = et({ me: { wage: 2e7 }, married: true, spouse: { wage: 1e7 }, kids: 1, assets: 2e8 });
+eq('eitc two type', e5.type, 'two'); eq('eitc two half', e5.eitc, 855555); eq('ctc two half', e5.ctc, 472222);
+// 기한 후 95%: 2,150만 → (165만 − 1250만 × 165/1300) × 0.95 = 60,288
+eq('eitc late', et({ me: { wage: 2.15e7 }, late: true }).eitc, 60288);
+// 최소 지급: 점감 2,180만 → 25,385 → 3만원, 2,190만 → 12,692 → 없음, 점증 20만 → 82,500 → 10만원, 3만 → 12,375 → 없음
+eq('eitc min down', et({ me: { wage: 2.18e7 } }).eitc, 30000);
+eq('eitc none down', et({ me: { wage: 2.19e7 } }).eitc, 0);
+eq('eitc min up', et({ me: { wage: 2e5 } }).eitc, 100000);
+eq('eitc none up', et({ me: { wage: 3e4 } }).eitc, 0);
+// 총소득 기준: 단독 2,000만 + 이자 300만 = 2,300만 → 대상 아님
+eq('eitc income over', et({ me: { wage: 2e7 }, other: 3e6 }).eitcWhy, 'income');
+// 소매업 매출 8,000만 × 25% = 2,000만 → 165만 − 1100만 × 165/1300 = 253,846
+eq('eitc retail', et({ me: { biz: 8e7, bizType: 'retail' } }).eitc, 253846);
+eq('eitc person rate', C.eitcEarned({ biz: 1e7, bizType: 'person' }), 9e6);
+// 재산 2.4억 이상 → 둘 다 없음
+var e10 = et({ me: { wage: 1e7 }, kids: 1, assets: 2.4e8 });
+eq('eitc asset', e10.eitcWhy, 'asset'); eq('ctc asset', e10.ctc, 0);
+// 자녀세액공제 25만원 받음: 100만 − 25만 = 75만, 한 부모 자녀 1명은 홑벌이
+var e11 = et({ me: { wage: 2e7 }, kids: 1, childCredit: 250000 });
+eq('ctc credit', e11.ctc, 750000); eq('single parent type', e11.type, 'one');
+// 맞벌이 기준 300만: 배우자 299만이면 홑벌이, 300만이면 맞벌이
+eq('earner 299', et({ me: { wage: 2e7 }, married: true, spouse: { wage: 2.99e6 } }).type, 'one');
+eq('earner 300', et({ me: { wage: 2e7 }, married: true, spouse: { wage: 3e6 } }).type, 'two');
+// 월평균 500만원 이상 상용근로자: 근로장려금 제외, 자녀장려금은 가능
+var e12 = et({ me: { wage: 1.5e7 }, kids: 1, highEarner: true });
+eq('eitc high', e12.eitc, 0); eq('ctc high ok', e12.ctc > 0, true);
+// 자녀장려금 7천만원 직전: 홑벌이 6,999만 → 100만 − 4899만 × 50/4900 = 500,102
+eq('ctc near limit', et({ me: { wage: 6.999e7 }, kids: 1 }).ctc, 500102);
+eq('ctc over limit', et({ me: { wage: 7e7 }, kids: 1 }).ctcWhy, 'income');
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }

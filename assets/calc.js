@@ -2021,6 +2021,86 @@
     return r;
   }
 
+  // ---------- 근로장려금·자녀장려금 (2026-12-16 law.go.kr 원문 확인, 2026년 소득 → 2027년 5월 신청분) ----------
+  // 조세특례제한법(시행 2026. 9. 18.) 제100조의3①(총소득기준 2,200/3,200/4,400만원 미만, 재산 2억4천만원 미만)⑤(단독·홑벌이·맞벌이, 300만원),
+  //   제100조의5①(산정식)④(재산 1억7천만원 이상 50%), 제100조의7②(기한 후 95%)③(1만5천원 미만 없음, 점증 10만원·점감 3만원 최소),
+  //   제100조의28①(자녀장려금 총소득 7천만원 미만), 제100조의29①(산정식), 제100조의31②(3만원 최소)
+  // 시행령(시행 2026. 12. 3.) 제100조의2④2(상용근로자 월평균 500만원 이상 제외), 제100조의3①(연간 총소득, 업종별 조정률), 제100조의31②(자녀세액공제 차감)
+  // 2026-12-02 국회 의결된 인상안(맞벌이 5,200만원, 최대 360만원 등)은 2027. 1. 1. 이후 개시 과세기간(2027년 소득, 2028년 5월 신청)부터라 여기 넣지 않음
+  // 실제 지급액은 시행령 별표 11·11의2 산정표(구간별 금액)로 정해져 이 산정식 값과 조금 다를 수 있음
+  const EITC = {
+    limit: { single: 2200 * MAN, one: 3200 * MAN, two: 4400 * MAN }, ctcLimit: 7000 * MAN,
+    asset: 24000 * MAN, assetHalf: 17000 * MAN, earnerMin: 300 * MAN, late: 0.95,
+    // [점증 끝, 최대액, 점감 끝] — 법 제100조의5① 표
+    curve: { single: [400 * MAN, 165 * MAN, 900 * MAN, 2200 * MAN], one: [700 * MAN, 285 * MAN, 1400 * MAN, 3200 * MAN], two: [800 * MAN, 330 * MAN, 1700 * MAN, 4400 * MAN] },
+    // 자녀 1명당 [감액 시작, 감액 폭(50만원이 줄어드는 구간 길이)] — 법 제100조의29① 표
+    ctc: { one: [2100 * MAN, 4900 * MAN], two: [2500 * MAN, 4500 * MAN] }, ctcPer: 100 * MAN, ctcCut: 50 * MAN,
+    // 시행령 제100조의3①4 업종별 조정률
+    rates: [['wholesale', '도매업', 0.2], ['retail', '농업·임업·어업, 소매업', 0.25], ['etc', '광업, 자동차·부품 판매, 그 밖의 사업', 0.3],
+      ['food', '제조업, 음식점업(주점 제외), 부동산매매업', 0.4], ['build', '전기·가스·수도, 건설업', 0.45],
+      ['bar', '주점업, 숙박업, 운수업, 출판·영상·방송통신업 등', 0.55], ['it', '상품중개업, 컴퓨터·정보서비스업, 보험·금융 관련 서비스업', 0.6],
+      ['repair', '금융업, 예술·스포츠·여가, 수리·기타 개인서비스업', 0.7], ['pro', '부동산 관련 서비스, 전문·과학·기술, 사업지원, 교육, 보건·복지', 0.75],
+      ['person', '인적용역(프리랜서 3.3%), 임대업(부동산 제외), 가구 내 고용', 0.9]],
+  };
+  function eitcRate(key) { const r = EITC.rates.find((x) => x[0] === key); return r ? r[2] : 0; }
+  // p: { wage(총급여), biz(사업 수입금액), bizType } → 총급여액 등
+  function eitcEarned(p) { p = p || {}; return Math.max(0, p.wage || 0) + Math.max(0, p.biz || 0) * eitcRate(p.bizType); }
+  function eitcCurve(type, e) {
+    const [a, max, b, c] = EITC.curve[type];
+    if (e < a) return { amount: e * max / a, seg: 'up' };
+    if (e < b) return { amount: max, seg: 'flat' };
+    if (e < c) return { amount: max - (e - b) * max / (c - b), seg: 'down' };
+    return { amount: 0, seg: 'none' };
+  }
+  function ctcCurve(type, e, kids) {
+    const [start, len] = EITC.ctc[type];
+    if (e < start) return kids * EITC.ctcPer;
+    if (e < EITC.ctcLimit) return kids * (EITC.ctcPer - (e - start) * EITC.ctcCut / len);
+    return 0;
+  }
+  // o: { me:{wage,biz,bizType}, married, spouse:{...}, kids, parent70, other(이자·배당·연금·기타소득금액, 부부 합), assets, late, childCredit, highEarner }
+  function eitc(o) {
+    const me = eitcEarned(o.me), sp = o.married ? eitcEarned(o.spouse) : 0;
+    const kids = Math.max(0, Math.floor(o.kids || 0)), earned = me + sp;
+    const total = earned + Math.max(0, o.other || 0), assets = Math.max(0, o.assets || 0);
+    let type;
+    if (o.married) type = me >= EITC.earnerMin && sp >= EITC.earnerMin ? 'two' : 'one';
+    else type = kids > 0 || o.parent70 ? 'one' : 'single';
+    const factor = (assets >= EITC.assetHalf ? 0.5 : 1) * (o.late ? EITC.late : 1);
+    const r = { me, sp, earned, total, type, kids, assets, factor, half: assets >= EITC.assetHalf, assetOk: assets < EITC.asset,
+      limit: EITC.limit[type], eitc: 0, ctc: 0, eitcWhy: '', ctcWhy: '' };
+    // 근로장려금
+    const cv = eitcCurve(type, earned);
+    r.seg = cv.seg; r.eitcRaw = cv.amount;
+    if (earned <= 0) r.eitcWhy = 'noEarn';
+    else if (!r.assetOk) r.eitcWhy = 'asset';
+    else if (total >= r.limit) r.eitcWhy = 'income';
+    else if (o.highEarner) r.eitcWhy = 'high';
+    else {
+      const a = cv.amount * factor;
+      if (a < 15000) { r.eitc = 0; r.eitcWhy = 'small'; }
+      else if (cv.seg === 'up' && a < 100000) { r.eitc = 100000; r.eitcMin = true; }
+      else if (cv.seg === 'down' && a < 30000) { r.eitc = 30000; r.eitcMin = true; }
+      else r.eitc = Math.floor(a + 1e-6);
+    }
+    // 자녀장려금 (단독가구는 자녀가 없으니 대상 아님, 자녀가 있으면 배우자 없어도 홑벌이)
+    const ctype = type === 'two' ? 'two' : 'one';
+    r.ctcType = ctype; r.ctcRaw = kids > 0 ? ctcCurve(ctype, earned, kids) : 0;
+    r.childCredit = Math.max(0, o.childCredit || 0);
+    if (kids <= 0) r.ctcWhy = 'noKid';
+    else if (earned <= 0) r.ctcWhy = 'noEarn';
+    else if (!r.assetOk) r.ctcWhy = 'asset';
+    else if (total >= EITC.ctcLimit) r.ctcWhy = 'income';
+    else {
+      const a = r.ctcRaw * factor - r.childCredit;
+      if (a <= 0) { r.ctc = 0; r.ctcWhy = 'credit'; }
+      else if (a < 30000) { r.ctc = 30000; r.ctcMin = true; }
+      else r.ctc = Math.floor(a + 1e-6);
+    }
+    r.sum = r.eitc + r.ctc;
+    return r;
+  }
+
   global.Calc = {
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, MIN_WAGE, minWage, minWageNotes, loan, savings, age, bmi,
@@ -2052,6 +2132,7 @@
     HDEP, healthDepYears, healthDepIncome, healthDepPropBase, healthDependent,
     REGION, regionGrade, regionalHealth,
     DSR, dsrStress, annuityFactor, dsrCredit, dsrLimit,
+    EITC, eitcRate, eitcEarned, eitcCurve, ctcCurve, eitc,
     comma, won, korean,
   };
 
