@@ -2101,6 +2101,104 @@
     return r;
   }
 
+
+  // ---------- 국민연금 조기·연기 수령 비교 ----------
+  // 근거: 국민연금법(law.go.kr, 시행 2026. 10. 20.판) 제61조②(조기노령연금), 제62조(연기 1개월당 1천분의 6, 일부 연기 50~90%),
+  // 제63조②(조기 70·76·82·88·94%, 1개월마다 1천분의 5 가산), 제63조의2(소득활동 감액: 초과소득월액 200만원 이상부터,
+  // 감액은 연금액의 1/2 한도, 법률 제21203호 2025. 12. 16. 개정, 2026. 6. 17. 시행·2025. 1. 1. 소득부터),
+  // 제66조(60세(수급연령) 전 소득이 있으면 조기노령연금 지급 정지), 부칙(법률 제8541호) 제8조(출생연도별 지급연령 +1~5세).
+  // 국민연금공단 노령연금 안내(nps.or.kr getOHAF0100M0): 2026년 A값 3,193,511원, 연 6%/7.2%, 연기 최대 5년(66~70세 종료)
+  const NPTIME = {
+    aValue: { 2024: 2989237, 2026: 3193511 }, aYear: 2026,
+    earlyPerMonth: 0.005, deferPerMonth: 0.006, maxMonths: 60,
+    cutFrom: 200 * MAN, partials: [0.5, 0.6, 0.7, 0.8, 0.9],
+  };
+  function pensionStartAge(birthYear) {
+    if (birthYear <= 1952) return 60;
+    if (birthYear <= 1956) return 61;
+    if (birthYear <= 1960) return 62;
+    if (birthYear <= 1964) return 63;
+    if (birthYear <= 1968) return 64;
+    return 65;
+  }
+  // shiftMonths: 음수면 조기(최대 −60), 양수면 연기(최대 60) → 정상 연금액 대비 비율
+  function pensionTimingRate(shiftMonths) {
+    const m = Math.max(-NPTIME.maxMonths, Math.min(NPTIME.maxMonths, Math.round(shiftMonths)));
+    return m < 0 ? 1 + NPTIME.earlyPerMonth * m : 1 + NPTIME.deferPerMonth * m;
+  }
+  // 제63조의2: 노령연금 수급 중 소득이 있을 때 빼는 금액 (수급연령부터 5년 동안 적용)
+  function pensionWorkCut(pension, income, aValue) {
+    const a = aValue == null ? NPTIME.aValue[NPTIME.aYear] : aValue;
+    const ex = (income || 0) - a;
+    let cut = 0;
+    if (ex < 200 * MAN) cut = 0;
+    else if (ex < 300 * MAN) cut = 15 * MAN + (ex - 200 * MAN) * 0.15;
+    else if (ex < 400 * MAN) cut = 30 * MAN + (ex - 300 * MAN) * 0.2;
+    else cut = 50 * MAN + (ex - 400 * MAN) * 0.25;
+    return Math.floor(Math.min(cut, pension / 2));
+  }
+  // o: { birthYear, monthly(정상 수령 월액, 부양가족연금 제외), lifeAge(몇 세까지 받는다고 볼지), income(월 소득금액),
+  //      workUntil(그 소득이 몇 세까지), aValue, partial(연기 비율 0.5~1, 기본 1 = 전부) }
+  // 금액은 오늘 돈 가치 기준(매년 물가만큼 오르는 것은 모든 선택지에 똑같이 적용되므로 빼고 비교)
+  function pensionTiming(o) {
+    const s = pensionStartAge(o.birthYear);
+    const a = o.aValue == null ? NPTIME.aValue[NPTIME.aYear] : o.aValue;
+    const income = o.income || 0, workUntil = o.workUntil == null ? 0 : o.workUntil;
+    const partial = o.partial == null ? 1 : o.partial;
+    const life = o.lifeAge, base = o.monthly;
+    const t0 = (s - 5) * 12, tEnd = Math.max(life, 100) * 12;
+    function plan(k) {
+      const start = s + k;
+      const p = { years: k, startAge: start, rate: pensionTimingRate(k * 12), available: true, cutMonths: 0, cutTotal: 0 };
+      if (k < 0) {
+        p.monthly = Math.floor(base * p.rate);
+        if (income > a && workUntil > start) p.available = false;
+      } else if (k === 0) p.monthly = base;
+      else {
+        p.during = partial < 1 ? Math.floor(base * (1 - partial)) : 0;
+        p.monthly = Math.floor(base * (1 - partial) + base * partial * (1 + NPTIME.deferPerMonth * 12 * k));
+      }
+      // 월별 지급액 (t: 태어난 뒤 개월 수)
+      p.pay = function (t) {
+        let amt;
+        if (t < start * 12) amt = k > 0 && t >= s * 12 ? p.during : 0;
+        else amt = p.monthly;
+        if (!amt) return 0;
+        if (t >= s * 12 && t < (s + 5) * 12 && t < workUntil * 12) return amt - pensionWorkCut(amt, income, a);
+        return amt;
+      };
+      let cum = 0;
+      p.cum = [];
+      for (let t = t0; t < tEnd; t++) {
+        const v = p.pay(t);
+        const full = t < start * 12 ? (k > 0 && t >= s * 12 ? p.during : 0) : p.monthly;
+        if (v < full) { p.cutMonths++; if (t < life * 12) p.cutTotal += full - v; }
+        cum += v;
+        p.cum.push(cum);
+      }
+      p.total = p.cum[life * 12 - t0 - 1] || 0;
+      return p;
+    }
+    const plans = [];
+    for (let k = -5; k <= 5; k++) plans.push(plan(k));
+    const normal = plans[5];
+    plans.forEach((p) => {
+      p.breakEven = null;
+      if (p.years === 0) return;
+      // 조기: 정상 수령 누적액이 조기 누적액을 따라잡는 나이, 연기: 연기 누적액이 정상 누적액을 따라잡는 나이
+      const startT = Math.max(p.startAge, s) * 12;
+      for (let t = startT; t < tEnd; t++) {
+        const i = t - t0, me = p.cum[i], nm = normal.cum[i];
+        if (p.years < 0 ? nm >= me : me >= nm) { p.breakEven = (t + 1) / 12; break; }
+      }
+      p.diff = p.total - normal.total;
+      delete p.pay;
+    });
+    delete normal.pay;
+    plans.forEach((p) => { delete p.cum; });
+    return { startAge: s, aValue: a, plans, normal };
+  }
+
   global.Calc = {
     PYEONG, parseDate, daysBetween, addDays, addMonths, fullYears, fullMonths, fmtDate,
     severance, annualLeave, weeklyHolidayHours, monthlyHours, MIN_WAGE, minWage, minWageNotes, loan, savings, age, bmi,
@@ -2132,6 +2230,7 @@
     HDEP, healthDepYears, healthDepIncome, healthDepPropBase, healthDependent,
     REGION, regionGrade, regionalHealth,
     DSR, dsrStress, annuityFactor, dsrCredit, dsrLimit,
+    NPTIME, pensionStartAge, pensionTimingRate, pensionWorkCut, pensionTiming,
     EITC, eitcRate, eitcEarned, eitcCurve, ctcCurve, eitc,
     comma, won, korean,
   };

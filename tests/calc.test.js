@@ -1098,6 +1098,38 @@ eq('eitc high', e12.eitc, 0); eq('ctc high ok', e12.ctc > 0, true);
 eq('ctc near limit', et({ me: { wage: 6.999e7 }, kids: 1 }).ctc, 500102);
 eq('ctc over limit', et({ me: { wage: 7e7 }, kids: 1 }).ctcWhy, 'income');
 
+
+// 국민연금 조기·연기: 출생연도별 수급 개시 연령 (부칙 제8조)
+eq('np age 1952', C.pensionStartAge(1952), 60); eq('np age 1957', C.pensionStartAge(1957), 62);
+eq('np age 1965', C.pensionStartAge(1965), 64); eq('np age 1969', C.pensionStartAge(1969), 65); eq('np age 1990', C.pensionStartAge(1990), 65);
+// 비율: 조기 1년 94%, 5년 70% (제63조②), 연기 1년 107.2%, 5년 136% (제62조②), 61개월은 60개월로 제한
+eq('np rate -12', C.pensionTimingRate(-12), 0.94, 1e-9); eq('np rate -60', C.pensionTimingRate(-60), 0.70, 1e-9);
+eq('np rate +12', C.pensionTimingRate(12), 1.072, 1e-9); eq('np rate +61', C.pensionTimingRate(61), 1.36, 1e-9);
+// 소득활동 감액 (제63조의2, A값 3,193,511원): 초과 2,806,489 → 15만 + 806,489 × 15% = 270,973
+eq('np cut 600', C.pensionWorkCut(1e6, 6e6), 270973); eq('np cut 500', C.pensionWorkCut(1e6, 5e6), 0);
+// 초과 3,806,489 → 30만 + 806,489 × 20% = 461,297 / 초과 4,806,489 → 701,622 이지만 연금 1/2(50만) 한도
+eq('np cut 700', C.pensionWorkCut(1e6, 7e6), 461297); eq('np cut cap', C.pensionWorkCut(1e6, 8e6), 500000);
+// 1970년생, 정상 월 100만원, 85세까지: 정상 2.4억, 5년 조기 70만 × 300 = 2.1억, 5년 연기 136만 × 180 = 2.448억
+var np = C.pensionTiming({ birthYear: 1970, monthly: 1e6, lifeAge: 85 });
+eq('np normal total', np.normal.total, 2.4e8); eq('np early5 total', np.plans[0].total, 2.1e8);
+eq('np defer5 total', np.plans[10].total, 2.448e8); eq('np defer5 monthly', np.plans[10].monthly, 1360000);
+// 손익분기: 5년 조기는 60 + 200개월 = 76세 8개월, 5년 연기는 70세 + 167개월 = 83세 11개월
+eq('np early5 be', np.plans[0].breakEven, 76 + 8 / 12, 1e-9); eq('np defer5 be', np.plans[10].breakEven, 83 + 11 / 12, 1e-9);
+// 1년 조기: 64세 시작 94만, 정상 대비 손익분기 65 − 1 + 16.67 = 80세 8개월
+eq('np early1 be', np.plans[4].breakEven, 80 + 8 / 12, 1e-9);
+// 일부 연기 50%·5년: 연기 중 50만, 70세부터 50만 + 50만 × 1.36 = 118만
+var npp = C.pensionTiming({ birthYear: 1970, monthly: 1e6, lifeAge: 85, partial: 0.5 });
+eq('np partial during', npp.plans[10].during, 500000); eq('np partial after', npp.plans[10].monthly, 1180000);
+eq('np partial total', npp.plans[10].total, 5e5 * 60 + 1.18e6 * 180);
+// 월 소득 600만원이 67세까지: 정상 수령 65~67세 24개월 × 270,973 감액 → 2.4억 − 6,503,352
+var npw = C.pensionTiming({ birthYear: 1970, monthly: 1e6, lifeAge: 85, income: 6e6, workUntil: 67 });
+eq('np work total', npw.normal.total, 2.4e8 - 24 * 270973); eq('np work months', npw.normal.cutMonths, 24);
+// 같은 조건 5년 연기: 70세 전에는 받는 돈이 없어 감액도 없음 → 2.448억 그대로
+eq('np work defer', npw.plans[10].total, 2.448e8);
+// 소득이 A값 초과로 63세까지 이어지면 60~62세 조기 수령 불가, 64세(1년 조기)는 가능
+var npe = C.pensionTiming({ birthYear: 1970, monthly: 1e6, lifeAge: 85, income: 4e6, workUntil: 63 });
+eq('np early blocked', npe.plans[0].available, false); eq('np early ok', npe.plans[4].available, true);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
