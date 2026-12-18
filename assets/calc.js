@@ -964,6 +964,29 @@
       employee, employer, total: employee + employer, takeHome: pay - employee };
   }
 
+  // ---------- 일용근로자 소득세 (일당 원천징수) ----------
+  // 소득세법(시행 2026. 7. 1.) 제47조②(1일 15만원 공제)·③, 제129조①4(일용근로 100분의 6), 제59조③(산출세액의 55% 공제),
+  // 제134조③(지급할 때 원천징수), 제86조1호(원천징수세액 1천원 미만 부징수), 제14조③2(분리과세). 시행령 제20조①(일용근로자 범위).
+  // 지방세법 제103조의13①(소득세의 10% 특별징수). 국고금 관리법 제47조①(10원 미만 버림). 고용보험료 근로자분 = 보수 × 0.9%.
+  const DAILY = { deduction: 150000, rate: 0.06, creditRate: 0.55, minTax: 1000, localRatio: 0.1 };
+  // o: { daily(일당), days(이번에 받는 일수, 기본 1), perDay(true면 하루씩 따로 지급), employIns(고용보험 근로자분 포함) }
+  function dailyWorkerTax(o) {
+    const D = DAILY, daily = Math.max(0, Math.floor(o.daily || 0)), days = Math.max(1, Math.floor(o.days || 1));
+    const taxable = Math.max(0, daily - D.deduction);
+    const calc = taxable * D.rate, credit = calc * D.creditRate, dayRaw = calc - credit;
+    const f10 = (x) => Math.floor(x / 10 + 1e-9) * 10;
+    // 한 번에 지급하는 금액 기준으로 원천징수세액을 계산하고 1천원 미만이면 걷지 않음
+    const one = (n) => { const raw = f10(dayRaw * n); return raw < D.minTax ? 0 : raw; };
+    const payments = o.perDay ? days : 1, perPayDays = o.perDay ? 1 : days;
+    const taxPer = one(perPayDays), localPer = f10(taxPer * D.localRatio);
+    const insPer = o.employIns ? Math.floor(daily * perPayDays * SOCIAL.empRate / 20000 + 1e-7) : 0;
+    const gross = daily * days, tax = taxPer * payments, local = localPer * payments, ins = insPer * payments;
+    // 세금이 생기기 시작하는 일당 (하루씩 지급 기준): (일당-15만) × 2.7% ≥ 1,000
+    const threshold = D.deduction + Math.ceil(D.minTax / (D.rate * (1 - D.creditRate)) - 1e-9);
+    return { daily, days, taxable, calc, credit, dayRaw, payments, perPayDays, taxPer, localPer, insPer, gross, tax, local, ins,
+      take: gross - tax - local - ins, effRate: gross ? (tax + local) / gross : 0, threshold, smallExempt: dayRaw * perPayDays > 0 && taxPer === 0 };
+  }
+
   // ---------- 표시 ----------
   function comma(n, digits) {
     if (!isFinite(n)) return '-';
@@ -2209,6 +2232,7 @@
     PENSION, pensionCredit, PENSION_OUT, pensionAgeRate, pensionIncomeDeduction, pensionWithdraw, prepaymentFee, loanStampTax, refinance,
     serviceYears, serviceDeduction, convertedPayDeduction, retirementTax,
     SOCIAL, socialInsurance,
+    DAILY, dailyWorkerTax,
     YOUTH_LEAP, youthLeapContribution, youthLeap,
     YOUTH_FUTURE, youthFuture,
     GPA, gpa, gpaConvert, gpaTarget,

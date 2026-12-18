@@ -1,0 +1,115 @@
+<!--
+{"slug": "daily-worker-tax", "title": "일용직 세금 계산기 (일당 소득세·지방소득세)", "category": "직장·급여", "order": 9.5,
+ "short": "일당에서 떼는 세금, 실수령액",
+ "description": "일당과 일한 날수를 넣으면 일용근로자 소득세(1일 15만원 공제, 6%, 세액공제 55%)와 지방소득세, 고용보험료, 실수령액을 계산합니다. 하루씩 받을 때와 여러 날치를 한 번에 받을 때 달라지는 1천원 미만 소액부징수까지 소득세법 기준으로 반영합니다.",
+ "lead": "일당에서 세금이 얼마나 빠지는지, 손에 쥐는 돈은 얼마인지 계산합니다. 일당 18만 7천원 이하를 하루씩 받으면 소득세가 없습니다."}
+-->
+<!-- 근거 (2026-12-18 law.go.kr 원문·국세청 안내 확인):
+     소득세법(시행 2026. 7. 1.) 제14조③2(일용근로소득 분리과세), 제47조②③(1일 15만원 공제), 제59조③(산출세액의 100분의 55 공제),
+       제86조1호(원천징수세액 1천원 미만 부징수), 제129조①4(일용근로 100분의 6), 제134조③  https://www.law.go.kr/법령/소득세법
+     소득세법 시행령(시행 2026. 12. 3.) 제20조①(일용근로자 범위: 건설 1년 미만, 하역, 그 외 같은 고용주 3월 미만)  https://www.law.go.kr/법령/소득세법시행령
+     지방세법(시행 2026. 7. 1.) 제103조의13①(원천징수 소득세의 100분의 10 특별징수)  https://www.law.go.kr/법령/지방세법
+     국고금 관리법 제47조①(10원 미만 끝수 버림)  https://www.law.go.kr/법령/국고금관리법
+     국세청 일용근로소득 안내(계산 예시: 20만원 × 5일 = 6,750원·지방소득세 670원, 지급금액 기준 소액부징수, 187천원 이하 세액 없음,
+       사업장별 판단 원천세과-216, 3월 이상 조건 계약 후 중도 퇴직은 일반근로자)  https://www.nts.go.kr/nts/cm/cntnts/cntntsView.do?cntntsId=7863
+     고용보험료 근로자분 0.9%: assets/calc.js SOCIAL.empRate(1천분의 18의 절반, 2026-12-09 확인) -->
+<form id="f" class="calc" novalidate>
+  <div class="grid2">
+    <label>일당 <small>비과세(식대 등)를 뺀 하루 급여</small><input class="money" id="daily" inputmode="numeric" placeholder="예: 200,000"></label>
+    <label>일한 날수 <small>이번에 계산할 날수</small><input type="number" id="days" inputmode="numeric" min="1" max="31" value="1"></label>
+  </div>
+  <label>받는 방식
+    <select id="mode">
+      <option value="day" selected>하루 일하고 그날 받음 (날마다 따로 지급)</option>
+      <option value="lump">여러 날치를 한 번에 받음 (주급·월말 정산 등)</option>
+    </select>
+  </label>
+  <label class="check"><input type="checkbox" id="ins" checked> 고용보험료(0.9%)도 뗀다</label>
+  <button type="submit">세금 계산하기</button>
+</form>
+<div id="out" class="result" aria-live="polite"></div>
+<script>
+(function () {
+  UI.bind('f', 'out', function () {
+    const daily = UI.num('daily'), days = Math.max(1, Math.floor(UI.num('days') || 1));
+    if (!daily) return null;
+    const lump = UI.val('mode') === 'lump';
+    const r = Calc.dailyWorkerTax({ daily: daily, days: days, perDay: !lump, employIns: UI.$('ins').checked });
+    const rows = [['총 일당 (' + days + '일)', Calc.won(r.gross)],
+      ['과세되는 금액 (하루)', Calc.won(r.taxable) + ' = 일당 − 15만원'],
+      ['하루 결정세액 (끝수 처리 전)', Calc.won(Math.floor(r.dayRaw + 1e-6)) + ' = 과세 금액 × 6% × 45%']];
+    if (!lump && days > 1) rows.push(['한 번 받을 때 소득세 / 지방소득세', Calc.won(r.taxPer) + ' / ' + Calc.won(r.localPer) + ' × ' + days + '번']);
+    rows.push(['소득세', Calc.won(r.tax)], ['지방소득세', Calc.won(r.local)]);
+    if (r.ins) rows.push(['고용보험료 (근로자분 0.9%)', Calc.won(r.ins)]);
+    rows.push(['떼는 돈 합계', Calc.won(r.tax + r.local + r.ins)]);
+    const notes = [];
+    if (r.taxable === 0) notes.push('일당이 15만원 이하라 근로소득공제(1일 15만원) 뒤에 남는 금액이 없어 소득세가 없습니다.');
+    else if (r.smallExempt) notes.push('한 번에 떼야 할 소득세가 1천원 미만이라 걷지 않습니다(소액부징수). ' + (lump ? '' : '여러 날치를 한 번에 받으면 합계가 1천원을 넘어 세금이 생길 수 있습니다.'));
+    else if (!lump && daily < r.threshold) notes.push('하루씩 받으면 일당 ' + Calc.won(r.threshold - 1) + '까지는 소득세가 없습니다.');
+    if (lump && r.taxable > 0) {
+      const d = Calc.dailyWorkerTax({ daily: daily, days: days, perDay: true });
+      if (d.tax !== r.tax) notes.push('같은 금액을 날마다 따로 받았다면 소득세 ' + Calc.won(d.tax) + ', 지방소득세 ' + Calc.won(d.local) + '입니다. 소액부징수와 끝수 처리는 한 번에 지급하는 금액을 기준으로 합니다.');
+    }
+    notes.push('일용근로소득은 이렇게 떼면 세금이 끝납니다(분리과세). 연말정산이나 종합소득세 신고에 넣지 않습니다.');
+    notes.push('국민연금·건강보험료는 넣지 않았습니다. 같은 사업장에서 오래 일하면 가입 대상이 될 수 있으니 급여명세서를 확인하세요.');
+    return UI.result(['손에 받는 돈', Calc.won(r.take)], rows, notes);
+  });
+})();
+</script>
+<!-- guide -->
+<h2>일용직 세금 계산 공식</h2>
+<p class="formula">소득세 = (일당 − 15만원) × 6% − 산출세액의 55% = (일당 − 15만원) × 2.7%</p>
+<p class="formula">지방소득세 = 소득세 × 10%</p>
+<p>일용근로자는 하루에 15만원씩 근로소득공제를 받습니다(소득세법 제47조②). 남은 금액에 6%를 곱해 산출세액을 내고(제129조①), 그 55%를 근로소득세액공제로 빼 줍니다(제59조③). 결국 일당에서 15만원을 넘는 부분의 <strong>2.7%</strong>가 소득세이고, 여기에 그 10%가 지방소득세로 붙습니다.</p>
+<p>국세청 예시대로 일당 20만원이면 과세 금액 5만원 × 6% = 3,000원, 세액공제 1,650원을 빼서 <strong>하루 1,350원</strong>입니다.</p>
+
+<h2>일당별 떼는 세금 (하루씩 받을 때)</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>일당</th><th>소득세</th><th>지방소득세</th><th>합계</th></tr></thead>
+  <tbody>
+    <tr><td>15만원 이하</td><td>0원</td><td>0원</td><td>0원</td></tr>
+    <tr><td>18만원</td><td>0원 (810원, 소액부징수)</td><td>0원</td><td>0원</td></tr>
+    <tr><td>187,000원</td><td>0원 (999원, 소액부징수)</td><td>0원</td><td>0원</td></tr>
+    <tr><td>20만원</td><td>1,350원</td><td>130원</td><td>1,480원</td></tr>
+    <tr><td>25만원</td><td>2,700원</td><td>270원</td><td>2,970원</td></tr>
+    <tr><td>30만원</td><td>4,050원</td><td>400원</td><td>4,450원</td></tr>
+    <tr><td>35만원</td><td>5,400원</td><td>540원</td><td>5,940원</td></tr>
+  </tbody>
+</table>
+</div>
+<p>세금은 10원 미만을 버렸습니다(국고금 관리법 제47조). 국세청 예시도 5일치 소득세 6,750원의 지방소득세를 670원으로 적습니다. 회사마다 끝수 처리가 달라 10원 안팎 차이가 날 수 있습니다.</p>
+
+<h2>1천원 미만이면 안 뗀다: 받는 방식에 따라 달라요</h2>
+<p>한 번에 떼야 할 소득세가 <strong>1천원 미만이면 걷지 않습니다</strong>(소득세법 제86조, 소액부징수). 국세청은 이것을 <strong>지급하는 금액 기준</strong>으로 판단한다고 안내합니다.</p>
+<ul>
+  <li><strong>날마다 받을 때:</strong> 일당 18만원이면 하루 세금이 810원이라 1천원이 안 돼 0원입니다. 일당 187,000원(999원)까지는 세금이 없습니다.</li>
+  <li><strong>5일치를 한 번에 받을 때:</strong> 일당 18만원 × 5일이면 810원 × 5 = 4,050원이라 1천원을 넘으므로 소득세 4,050원과 지방소득세 400원을 뗍니다.</li>
+  <li><strong>하루에 두 곳에서 일했다면:</strong> 사업장마다 따로 계산해 소액부징수 여부를 판단합니다(국세청 해석 원천세과-216).</li>
+</ul>
+
+<h2>일용근로자에 해당하나요?</h2>
+<p>일한 날이나 시간에 따라 급여를 받는 사람 중 다음에 해당하면 일용근로자입니다(소득세법 시행령 제20조).</p>
+<ul>
+  <li>건설공사: 같은 고용주에게 <strong>1년 이상</strong> 계속 고용되지 않은 사람 (현장 감독, 기술·사무·경비·취사 업무, 건설기계 운전·정비로 계속 고용되는 사람은 제외)</li>
+  <li>하역 작업(항만 근로자 포함): 정기적으로 급여를 받거나 감독·주요 기계 운전으로 계속 고용되는 사람은 제외</li>
+  <li>그 밖의 일: 같은 고용주에게 <strong>3개월 이상</strong> 계속 고용되어 있지 않은 사람</li>
+</ul>
+<p>처음부터 3개월 이상 일하기로 계약했다면 3개월이 안 돼 그만두어도 일반 근로자로 보고 근로소득 간이세액표로 뗀다고 국세청은 안내합니다. 3개월을 넘겨 계속 일하게 되어도 일반 근로자 방식으로 바뀌니, 그때는 회사의 급여명세서를 확인하세요.</p>
+
+<h2>연말정산·종합소득세 신고를 하나요?</h2>
+<p>아니요. 일용근로소득은 종합소득에 합산하지 않고(소득세법 제14조③), 받을 때 떼는 것으로 세금이 끝납니다. 그래서 연말정산 대상도 아니고, 따로 환급을 신청할 수도 없습니다. 근로소득세액공제 말고 다른 공제(부양가족, 카드 등)도 없습니다.</p>
+<p>다만 같은 해에 일반 근로소득이나 사업소득이 따로 있으면 그 소득은 따로 연말정산이나 종합소득세 신고를 합니다. 근로장려금은 일용근로소득도 소득으로 넣어 계산하니 <a href="../eitc/">근로장려금 계산기</a>도 확인해 보세요.</p>
+
+<h2>3.3%로 떼였는데요?</h2>
+<p>3.3%는 사업소득(프리랜서)으로 처리할 때 떼는 세율입니다. 회사의 지시를 받으며 일당을 받고 일했다면 일용근로소득이 맞을 수 있습니다. 3.3%로 처리된 소득은 다음 해 5월 종합소득세 신고 대상이 되므로, 어떤 소득으로 신고됐는지 홈택스의 지급명세서 내역에서 확인하세요.</p>
+
+<h2>근거</h2>
+<ul>
+  <li>소득세법 제14조③2, 제47조②③, 제59조③, 제86조, 제129조①4, 제134조③: https://www.law.go.kr/법령/소득세법</li>
+  <li>소득세법 시행령 제20조①(일용근로자의 범위): https://www.law.go.kr/법령/소득세법시행령</li>
+  <li>지방세법 제103조의13①(개인지방소득세 특별징수 10%): https://www.law.go.kr/법령/지방세법</li>
+  <li>국고금 관리법 제47조①(10원 미만 끝수): https://www.law.go.kr/법령/국고금관리법</li>
+  <li>국세청 일용근로소득 안내(계산 예시, 소액부징수 판단, 일용근로자 구분): https://www.nts.go.kr/nts/cm/cntnts/cntntsView.do?cntntsId=7863</li>
+</ul>
+<p>확인일 2026-12-18. 고용보험료는 실업급여 보험료율 1.8%의 근로자 절반(0.9%)으로 계산했습니다. 65세 이후 새로 고용된 경우 등은 실업급여 보험료를 내지 않습니다.</p>

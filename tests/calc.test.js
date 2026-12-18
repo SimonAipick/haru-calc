@@ -1130,6 +1130,20 @@ eq('np work defer', npw.plans[10].total, 2.448e8);
 var npe = C.pensionTiming({ birthYear: 1970, monthly: 1e6, lifeAge: 85, income: 4e6, workUntil: 63 });
 eq('np early blocked', npe.plans[0].available, false); eq('np early ok', npe.plans[4].available, true);
 
+// 일용근로자 소득세: 국세청 예시(일당 20만원, 5일 한 번에 지급 → 소득세 6,750원, 지방소득세 670원)
+var dw = C.dailyWorkerTax;
+eq('daily 1day tax', dw({ daily: 200000 }).tax, 1350); eq('daily 1day local', dw({ daily: 200000 }).local, 130);
+eq('daily 5day lump tax', dw({ daily: 200000, days: 5 }).tax, 6750); eq('daily 5day lump local', dw({ daily: 200000, days: 5 }).local, 670);
+// 하루씩 따로 받으면 지방소득세는 날마다 10원 미만 버림 → 130 × 5
+eq('daily 5day perDay local', dw({ daily: 200000, days: 5, perDay: true }).local, 650);
+// 일당 187,000원: 하루 999원 → 1천원 미만이라 0원, 5일 한 번에 받으면 4,995 → 4,990원 / 지방 490원
+eq('daily 187k small', dw({ daily: 187000 }).tax, 0); eq('daily 187k flag', dw({ daily: 187000 }).smallExempt, true);
+eq('daily 187k lump', dw({ daily: 187000, days: 5 }).tax, 4990); eq('daily 187k lump local', dw({ daily: 187000, days: 5 }).local, 490);
+eq('daily 15만 이하', dw({ daily: 150000, days: 3 }).tax, 0);
+eq('daily threshold', dw({ daily: 1 }).threshold, 187038); eq('daily 187037', dw({ daily: 187037 }).tax, 0); eq('daily 187038', dw({ daily: 187038 }).tax, 1000);
+// 고용보험 0.9%: 20만원 → 1,800원, 실수령 200,000 − 1,350 − 130 − 1,800
+eq('daily ins', dw({ daily: 200000, employIns: true }).ins, 1800); eq('daily take', dw({ daily: 200000, employIns: true }).take, 196720);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
