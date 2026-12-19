@@ -987,6 +987,61 @@
       take: gross - tax - local - ins, effRate: gross ? (tax + local) / gross : 0, threshold, smallExempt: dayRaw * perPayDays > 0 && taxPer === 0 };
   }
 
+  // ---------- 출산전후휴가 급여 · 배우자 출산전후휴가 급여 ----------
+  // 근로기준법 제74조①④(90일·미숙아 100일·다태아 120일, 최초 60일(다태아 75일) 유급), 남녀고용평등법 제18조·제18조의2(배우자 20일 유급,
+  // 출산예정일 50일 전 ~ 출산일부터 120일, 3회 분할. 2026. 9. 17. 시행), 고용보험법 제75조·제76조①(우선지원 대상기업은 전 기간,
+  // 아니면 60일(75일) 초과분 30일(미숙아 40일·다태아 45일 한도), 배우자 휴가는 우선지원 대상기업만), 시행령 제101조(상한액은 매년 고시,
+  // 하한은 휴가 시작일의 시간급 최저임금), 출산전후휴가 급여등 상한액 고시(고용노동부고시 제2026-78호, 2026-11-27 ~ 2026-12-31 유효).
+  // 출산전후휴가 일수는 달력 일수(30일 = 월 통상임금 1개월분으로 비례), 배우자 휴가는 근로일 단위(일 통상임금 = 시급 × 1일 소정근로시간).
+  const MATERNITY = {
+    caps: { 2026: { single: 6600000, preterm: 7333330, multi: 8800000, spouse: 1684210 } },
+    days: { single: 90, preterm: 100, multi: 120 },
+    paidFirst: { single: 60, preterm: 60, multi: 75 },
+    spouseDays: 20,
+  };
+  function maternityCaps(year) {
+    const ys = Object.keys(MATERNITY.caps).map(Number).sort((a, b) => a - b);
+    let y = ys[0];
+    ys.forEach((k) => { if (k <= year) y = k; });
+    return { year: y, caps: MATERNITY.caps[y], pending: year > ys[ys.length - 1] };
+  }
+  // o: { wage(월 통상임금), hours(월 소정근로시간, 기본 209), type('single'|'preterm'|'multi'), priority(우선지원 대상기업), start(Date) }
+  function maternityLeave(o) {
+    const type = MATERNITY.days[o.type] ? o.type : 'single';
+    const total = MATERNITY.days[type], first = MATERNITY.paidFirst[type], rest = total - first;
+    const hours = o.hours > 0 ? o.hours : 209, wage = Math.max(0, o.wage || 0);
+    const start = o.start || new Date(), year = start.getFullYear();
+    const cp = maternityCaps(year), capTotal = cp.caps[type];
+    const mw = minWage(year), floorMonthly = mw * hours, floored = wage / hours < mw;
+    const base = Math.max(wage, floorMonthly);                 // 급여 계산에 쓰는 월 통상임금 (하한 적용)
+    const ord = (d) => Math.floor(wage * d / 30);              // 회사가 주어야 하는 통상임금 (실제 임금)
+    const pay = (d) => Math.floor(base * d / 30);
+    const cap = (d) => Math.floor(capTotal * d / total + 1e-6);
+    const gov = (d) => Math.min(pay(d), cap(d));
+    let govFirst = 0, empFirst, govRest = gov(rest);
+    if (o.priority) { govFirst = gov(first); empFirst = Math.max(0, ord(first) - govFirst); }
+    else empFirst = ord(first);
+    const govTotal = govFirst + govRest, total$ = govFirst + empFirst + govRest;
+    const end = addDays(start, total - 1);
+    const applyFrom = addMonths(o.priority ? start : addDays(start, first), 1), applyTo = addMonths(end, 12);
+    return { type, total, first, rest, wage, base, hours, minWage: mw, floored, floorMonthly, capYear: cp.year, capPending: cp.pending,
+      capTotal, capMonthly: Math.floor(capTotal * 30 / total + 1e-6), govFirst, empFirst, govRest, govTotal, totalPay: total$,
+      ordinaryTotal: ord(total), shortfall: Math.max(0, ord(rest) - govRest), end, applyFrom, applyTo };
+  }
+  // o: { wage(월 통상임금), hours(월 소정근로시간, 기본 209), dayHours(1일 소정근로시간, 기본 8), days(1~20), priority, start(Date) }
+  function spouseLeave(o) {
+    const days = Math.min(MATERNITY.spouseDays, Math.max(1, Math.floor(o.days || MATERNITY.spouseDays)));
+    const hours = o.hours > 0 ? o.hours : 209, dayHours = o.dayHours > 0 ? o.dayHours : 8, wage = Math.max(0, o.wage || 0);
+    const start = o.start || new Date(), year = start.getFullYear();
+    const cp = maternityCaps(year), mw = minWage(year);
+    const hourly = wage / hours, floored = hourly < mw;
+    const daily = Math.floor(hourly * dayHours), baseDaily = Math.floor(Math.max(hourly, mw) * dayHours);
+    const ordinary = daily * days, cap = Math.floor(cp.caps.spouse * days / MATERNITY.spouseDays + 1e-6);
+    const gov = o.priority ? Math.min(baseDaily * days, cap) : 0, employer = Math.max(0, ordinary - gov);
+    return { days, daily, baseDaily, hourly, floored, minWage: mw, ordinary, cap, gov, employer, totalPay: gov + employer,
+      capYear: cp.year, capPending: cp.pending, capDaily: cp.caps.spouse / MATERNITY.spouseDays };
+  }
+
   // ---------- 표시 ----------
   function comma(n, digits) {
     if (!isFinite(n)) return '-';
@@ -2233,6 +2288,7 @@
     serviceYears, serviceDeduction, convertedPayDeduction, retirementTax,
     SOCIAL, socialInsurance,
     DAILY, dailyWorkerTax,
+    MATERNITY, maternityCaps, maternityLeave, spouseLeave,
     YOUTH_LEAP, youthLeapContribution, youthLeap,
     YOUTH_FUTURE, youthFuture,
     GPA, gpa, gpaConvert, gpaTarget,

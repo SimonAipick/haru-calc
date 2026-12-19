@@ -1144,6 +1144,37 @@ eq('daily threshold', dw({ daily: 1 }).threshold, 187038); eq('daily 187037', dw
 // 고용보험 0.9%: 20만원 → 1,800원, 실수령 200,000 − 1,350 − 130 − 1,800
 eq('daily ins', dw({ daily: 200000, employIns: true }).ins, 1800); eq('daily take', dw({ daily: 200000, employIns: true }).take, 196720);
 
+// 출산전후휴가 급여 (고시 제2026-78호: 90일 660만, 미숙아 100일 7,333,330, 다태아 120일 880만, 배우자 20일 1,684,210)
+var ml = C.maternityLeave;
+// 우선지원 대상기업, 월 300만원: 최초 60일 600만 중 정부 440만·회사 160만, 마지막 30일 정부 220만 (300만 중 80만은 못 받음)
+var m1 = ml({ wage: 3000000, type: 'single', priority: true, start: D('2026-12-21') });
+eq('mat p gov60', m1.govFirst, 4400000); eq('mat p emp60', m1.empFirst, 1600000); eq('mat p gov30', m1.govRest, 2200000);
+eq('mat p govTotal', m1.govTotal, 6600000); eq('mat p total', m1.totalPay, 8200000); eq('mat p short', m1.shortfall, 800000);
+eq('mat p end', C.fmtDate(m1.end), '2027년 3월 20일 (토)'); eq('mat p apply', C.fmtDate(m1.applyFrom), '2027년 1월 21일 (목)');
+eq('mat p capMonthly', m1.capMonthly, 2200000);
+// 대규모기업, 월 200만원(시급 9,569원 < 10,320원): 최초 60일 회사 400만, 마지막 30일 하한 10,320 × 209 = 2,156,880원
+var m2 = ml({ wage: 2000000, type: 'single', priority: false, start: D('2026-06-01') });
+eq('mat big emp60', m2.empFirst, 4000000); eq('mat big floored', m2.floored, true); eq('mat big gov30', m2.govRest, 2156880);
+eq('mat big apply', C.fmtDate(m2.applyFrom), '2026년 8월 31일 (월)');
+// 다태아·우선지원, 월 400만원: 75일 1,000만 중 정부 550만·회사 450만, 45일 600만 중 정부 330만
+var m3 = ml({ wage: 4000000, type: 'multi', priority: true, start: D('2026-12-01') });
+eq('mat multi gov75', m3.govFirst, 5500000); eq('mat multi emp75', m3.empFirst, 4500000); eq('mat multi gov45', m3.govRest, 3300000);
+eq('mat multi govTotal', m3.govTotal, 8800000);
+// 미숙아·대규모기업, 월 500만원: 60일 회사 1,000만, 40일 정부 상한 7,333,330 × 40/100 = 2,933,332원
+var m4 = ml({ wage: 5000000, type: 'preterm', priority: false, start: D('2026-12-01') });
+eq('mat preterm emp60', m4.empFirst, 10000000); eq('mat preterm gov40', m4.govRest, 2933332); eq('mat preterm days', m4.total, 100);
+// 2027년 시작: 상한 고시 전 → 2026 상한으로 계산, 하한은 2027 최저시급 10,700원
+var m5 = ml({ wage: 2000000, type: 'single', priority: false, start: D('2027-01-05') });
+eq('mat 2027 pending', m5.capPending, true); eq('mat 2027 gov30', m5.govRest, 2200000); eq('mat 2027 mw', m5.minWage, 10700);
+// 배우자 출산전후휴가: 월 300만원 → 일 114,832원 × 20일 = 2,296,640원, 정부 1,684,210원, 회사 612,430원
+var sl = C.spouseLeave;
+var s1 = sl({ wage: 3000000, days: 20, priority: true, start: D('2026-12-21') });
+eq('spouse daily', s1.daily, 114832); eq('spouse gov', s1.gov, 1684210); eq('spouse emp', s1.employer, 612430);
+eq('spouse big', sl({ wage: 3000000, days: 20, priority: false, start: D('2026-12-21') }).employer, 2296640);
+// 월 209만원(시급 1만원 < 10,320원) 10일: 하한 82,560 × 10 = 825,600원 < 상한 842,105원 → 정부 825,600, 회사 0
+var s2 = sl({ wage: 2090000, days: 10, priority: true, start: D('2026-12-21') });
+eq('spouse floor gov', s2.gov, 825600); eq('spouse floor cap', s2.cap, 842105); eq('spouse floor emp', s2.employer, 0);
+
 if (typeof window.extraTests === 'function') window.extraTests(eq, C, D);
 log((fails ? 'FAILED ' : 'OK ') + (total - fails) + '/' + total);
 if (fails) { if (isNode) process.exit(1); else throw new Error('tests failed'); }
